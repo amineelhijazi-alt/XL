@@ -1,361 +1,274 @@
 ===============================================================================
- MERGE FR-XLC-CLD-PR -> FR-XLC-ENT-PR  (SEDC1-FWF-ENTITY)
- Analyse, plan d'action (avant / pendant / apres), rollback, actions Panorama
- Perimetre detaille : partie firewall (AXA GO - Amine)
- Ref runbook : XL CLD FW Removal_runbook 1.1.xlsx
+ MERGE FR-XLC-CLD-PR -> FR-XLC-ENT-PR  (SEDC1-FWF-ENTITY, Panorama-managed)
+ ACTION PLAN v2 - detailed plan, rollback, command-only plan at the end
 ===============================================================================
 
--------------------------------------------------------------------------------
-0. REPONSE COURTE : MERGE DES DG
--------------------------------------------------------------------------------
-Oui. CLD et ENT sont deux VSYS distincts sur le meme boitier (vsys 43 = CLD,
-vsys 44 = ENT), geres par Panorama (template SEDC-FWF-ENTITY + device-groups
-par vsys).
-On merge donc la conf CLD DANS ENT :
-  - Device-group (policies/objets) : regles securite + NAT du DG CLD
-    -> clonees dans le DG ENT (en adaptant les zones). Le DG CLD reste intact
-    jusqu'au cleanup = rollback facile.
-  - Template (reseau) : interfaces ae2.1343 et ae1.3933 -> vsys ENT,
-    VR FR-XLC-ENT-PR, zone ENT. Routes statiques recreees dans le VR ENT.
-  - Le DG CLD, le vsys CLD et le VR CLD sont supprimes plus tard (cleanup),
-    pas le jour J.
+WHAT CHANGED vs v1 (review findings)
+  [1] Template changes (interface move + routes) are NO LONGER committed to
+      Panorama in advance: if another admin pushes the template before the
+      window, the cutover would happen without you. Only DG changes are
+      pre-staged; template changes are done + pushed in the window.
+  [2] Use "commit partial admin <you>" on Panorama so you never commit other
+      admins' pending changes.
+  [3] New pre-check: NAT rules (CLD and merged ones) referencing interfaces
+      (ae2.1343, ae1.3933, ae2.2131, ae1.3077) -> push fails if an interface
+      is referenced in a vsys it no longer belongs to.
+  [4] Zone calculation of merged CLD rules split in 3 buckets (A/B/C): most
+      Intranet rules already exist on ENT, XL rules now use NAT sources.
+  [5] New ENT rules now carry the ENT security profile group + log
+      forwarding (zones drive IPS: no profile = no IPS).
+  [6] Merged CLD rules with broad sources (any, 10.0.0.0/8, 172.x) from
+      Internal: on ENT, Internal = XLC_AXA -> review before enabling.
+  [7] target-vsys reset after tests.
+
+TOKENS TO REPLACE (send me the values and I fill them in)
+  DG_CLD / DG_ENT       device-groups of vsys CLD / ENT
+  VSYS_CLD / VSYS_ENT   vsys ids (CHECK P2)
+  RT_ENT_1..8           ENT static routes via 10.107.60.82 (CHECK P1)
+  RT_CLD_1..8           CLD static routes via ae2.1343 / ae1.3933 (CHECK P1)
+  ZONE_SRV              DMZ if intrazone-default = deny (CHECK F1)
+  NAT_ENT_SNAT          ENT NAT rule SNAT 10.107.28.0/22 (CHECK F2)
+  PROFILE_GROUP         security profile group used by ENT DMZ rules
+  LOG_PROFILE           log forwarding profile used by ENT rules
+  ADMIN_USER            your Panorama admin login
+  Template (known): SEDC-FWF-ENTITY
 
 -------------------------------------------------------------------------------
-1. ANALYSE
+1. ANALYSIS SUMMARY
 -------------------------------------------------------------------------------
-1.1 Etat actuel (show interface logical / show routing route)
+Scope tomorrow: ae2.1343 (T3/AS400) and ae1.3933 (PIAAS/GEP/EPAS) move from
+vsys/VR CLD to vsys/VR ENT. CLD keeps ae1.3077, ae2.1349, ae2.2131 until the
+cleanup change. ENT keeps ae2.2130 (routes removed).
 
-  VSYS / VR ENT (FR-XLC-ENT-PR)
-    ae1.2216  10.247.7.145/29   External  INTRANET (default -> 10.247.7.146)
-    ae1.3075  172.18.250.17/29  Internal  Interco VRF XLC_AXA (-> 172.18.250.18)
-    ae2.2075  10.36.250.121/29  DMZ       XLC Workspace POD (10.37.250.0/23)
-    ae2.2130  10.107.60.81/28   DMZ       L3Out ACI vers CLD (-> .82)
+Routing ENT
+  - OK: XL arrives NATed 10.38.34.225-248 (done on XL EU1/EU2), ENT already
+    routes 10.38.34.0/23 -> 172.18.250.18.
+  - 8 routes via .82 replaced by routes via .41 / .50 (same push).
+  - 10.224.240.0/20 stays on ENT only, never announced to XL (overlap UK DC).
+  - Apps must target NAT IPs 10.38.34.x, not real XL IPs (real XL IPs go
+    to the Intranet default after the change, except 10.224.56.66/.67).
 
-  VSYS / VR CLD (FR-XLC-CLD-PR)
-    ae1.3077  10.107.60.65/28   Internal  Interco VRF XLC (-> .66, 10/8 + 172.x)
-    ae1.3933  10.227.53.49/29   DMZ       PIAAS / GEP / EPAS (-> .50)
-    ae2.1343  10.38.44.46/29    DMZ       L3Out XLC T3 / AS400 (-> .41)
-    ae2.1349  10.107.60.193/26  DMZ       AXL_PROD_ISERIES EPG (connected)
-    ae2.2131  10.107.60.129/28  DMZ       L3Out ACI vers ENT (default -> .130)
+Zone calculation (only External / Internal / DMZ)
+  Flow                    Before                         After (ENT)
+  XL -> servers           CLD Internal(3077) -> DMZ      Internal(3075) -> DMZ
+  Intranet -> servers     ENT Ext->DMZ + CLD DMZ->DMZ    External -> DMZ
+  Servers -> Intranet     CLD DMZ->DMZ + ENT DMZ->Ext    DMZ -> External
+  PIAAS <-> T3            intrazone DMZ (CLD)            intrazone DMZ (ENT)
+  Servers <-> Workspace   via 2130/2131                  intrazone DMZ (ENT)
 
-1.2 Flux avant / apres
-  AVANT
-    XL -> Verizon -> VRF XLC -> CLD (ae1.3077) -> ae2.1343 / ae1.3933
-    Intranet -> ENT (SNAT 10.107.28.0/22) -> ACI 2130/2131 -> CLD -> serveurs
-  APRES
-    XL -> XL EU FWs (NAT 10.38.34.225-248) -> Verizon -> XL NTT FW
-       -> PS-RTR -> SCP (VRF XLC_AXA) -> ENT ae1.3075 -> ae2.1343 / ae1.3933
-    Intranet -> ENT -> ae2.1343 / ae1.3933 en direct (plus de hop ACI)
-
-1.3 Routage ENT : ce qui est OK
-  - Retour vers IP NAT XL 10.38.34.225-248 : couvert par
-    10.38.34.0/23 -> 172.18.250.18 (ae1.3075). Rien a ajouter.
-  - Routes AXA de CLD via .130 (10.142/16, 10.148.20x, 172.20.x, 10.107.28/22,
-    10.34/21 ...) : dans ENT elles suivent le default 10.247.7.146. Aucun
-    chevauchement avec les statiques XLC_AXA d'ENT. OK.
-  - Routes CLD via .66 (10/8, 172.x, 209.201.128/17, 193.195.180.206) :
-    NON reprises (volontaire, ae1.3077 n'est pas migree).
-  - Les IP firewall ne changent pas (.46 / .49) : aucun impact ARP/next-hop
-    cote voisins T3 / PIAAS (meme IP, meme MAC de sous-interface).
-
-1.4 Routage ENT : ce qui MANQUE dans le runbook (a faire dans le meme push
-    que le move d'interfaces)
-
-  A SUPPRIMER dans VR ENT (next-hop 10.107.60.82 / ae2.2130) :
-    10.38.45.0/24, 10.39.216.0/24, 10.107.60.0/26, 10.143.0.0/20,
-    10.143.192.0/23, 10.205.16.0/20, 10.205.32.0/20, 10.224.240.0/20
-
-  A CREER dans VR ENT :
-    Prefixe            Next-hop        Interface
-    10.107.60.0/26     10.38.44.41     ae2.1343
-    10.38.45.0/24      10.38.44.41     ae2.1343
-    10.39.216.0/24     10.227.53.50    ae1.3933
-    10.143.0.0/20      10.227.53.50    ae1.3933
-    10.143.192.0/23    10.227.53.50    ae1.3933
-    10.205.16.0/20     10.227.53.50    ae1.3933
-    10.205.32.0/20     10.227.53.50    ae1.3933
-    10.224.240.0/20    10.227.53.50    ae1.3933
-  (les connected 10.38.44.40/29 et 10.227.53.48/29 arrivent seules)
-
-  A SUPPRIMER dans VR CLD (sinon ECHEC DE COMMIT : interface plus dans le VR) :
-    10.38.45.0/24   -> 10.38.44.41  ae2.1343
-    10.107.60.0/26  -> 10.38.44.41  ae2.1343
-    10.39.216.0/24  -> 10.227.53.50 ae1.3933
-    10.143.0.0/20   -> 10.227.53.50 ae1.3933
-    10.143.192.0/23 -> 10.227.53.50 ae1.3933
-    10.205.16.0/20  -> 10.227.53.50 ae1.3933
-    10.205.32.0/20  -> 10.227.53.50 ae1.3933
-    10.224.240.0/20 -> 10.227.53.50 ae1.3933
-
-1.5 Points de vigilance
-  [R1] ae2.1349 (iSeries PROD 10.107.60.192/26) absente du runbook.
-       - Le step 5 Verizon retire 10.107.60.0/22 -> couvre aussi
-         10.107.60.192/26 (et .64/28, .128/28).
-       - Si 1349 est encore utilisee : la migrer aussi, ou limiter le retrait
-         Verizon a 10.107.60.0/26.
-       - Au cleanup (suppression VR CLD) l'iSeries perdra sa gateway.
-       -> Decision a prendre AVANT le change (check sessions/ARP sur ae2.1349).
-
-  [R2] 10.224.240.0/20 est DANS le range UK XL DC 10.224.0.0/13.
-       Ne pas l'annoncer vers XLC_AXA (SCP / PS-RTR / NTT AXA_to_XLC_in),
-       sinon detournement d'une partie du DC UK. Le garder uniquement sur ENT.
-       Idem 10.38.45.0/24, 209.201.128.0/17, 193.195.180.206/32
-       (marques "no traffic seen") : ne pas annoncer.
-
-  [R3] Ordre runbook : step 5 (Verizon RETIRE l'ancien chemin) avant
-       step 7 (Verizon AJOUTE le nouveau) = coupure XL. Faire 7 avant 5,
-       et 5 seulement apres tests OK.
-
-  [R4] Coupure XL entre le push firewall et la bascule upstream :
-       une fois les interfaces sur ENT, le trafic XL qui arrive encore par
-       VRF XLC -> CLD ae1.3077 n'a plus de chemin propre (asymetrie via
-       2131/2130). Enchainer les steps SCP / NTT / Verizon immediatement
-       apres le push, tout le monde sur le bridge.
-
-  [R5] Zones (vsys separes = zones separees)
-       - Si 1343/3933 vont dans la zone DMZ d'ENT, elles partagent la zone
-         avec ae2.2075 (XLC Workspace POD) et ae2.2130.
-         Workspace <-> AS400/EPAS devient INTRAZONE.
-       - OK seulement si intrazone-default = deny sur vsys ENT (a tester).
-       - Les zones pilotent la selection des profils IPS : garder DMZ est
-         le plus simple SI intrazone deny confirme. Sinon zones dediees
-         (XLC-T3 / XLC-PIAAS) + reprise des profils/log-forwarding de DMZ.
-
-  [R6] Regles securite
-       - Mapping zones CLD -> ENT pour les regles clonees :
-           CLD Internal (3077, XL direct)   -> ENT Internal (3075)
-           CLD DMZ (2131, venant d'ENT)     -> ENT External (2216, Intranet)
-           CLD DMZ (1343/3933, serveurs)    -> ENT DMZ (ou zone dediee)
-       - XL arrive maintenant NATE en 10.38.34.225-248 (plus les IP XL
-         reelles) : il faut une regle Internal -> DMZ avec cette source,
-         sinon le flux XL ne matche rien.
-       - Les regles ENT existantes External -> DMZ (Intranet -> AS400 via
-         2130) continuent de matcher (zone destination toujours DMZ).
-
-  [R7] NAT ENT (SNAT 10.107.28.0/22 Intranet -> AS400/EPAS)
-       - Si la regle a "Destination Interface = ae2.2130" : elle ne matchera
-         plus. Passer a "any" (ou ajouter ae2.1343 / ae1.3933).
-       - Les voisins T3/PIAAS routent deja 10.107.28.0/22 vers .46/.49 : OK.
-       - Regles NAT eventuelles du DG CLD : a cloner aussi.
-
-  [R8] Flux inities par les serveurs vers XL (via ae1.3077) :
-       disparaissent avec le design. Verifier dans les logs (filtre en 3.1).
-
-  [R9] Sessions coupees au move d'interfaces (AS400 / EPAS / GEP) :
-       a annoncer aux app owners.
+Merged CLD rules - 3 buckets (after the partial merge, in DG_ENT)
+  A. CLD DMZ -> DMZ between server segments (1343 <-> 3933 <-> 1349):
+     keep as DMZ -> DMZ. (1349 stays in CLD: those rules stay in DG_CLD.)
+  B. CLD DMZ(2131) <-> DMZ (Intranet half): ENT already filters this flow
+     today (External <-> DMZ via 2130) -> existing ENT rules keep matching.
+     Merged copies: change zones to External -> DMZ / DMZ -> External, or
+     disable them if an equivalent ENT rule exists. Note: if CLD was the
+     tighter filter, compare with the ENT rule.
+  C. CLD Internal(3077) <-> DMZ (XL with real IPs): will not match anymore
+     (XL now NATed). Replaced by the 2 new rules XLC-MERGE-*. Disable them,
+     or use their apps/services to tighten XLC-MERGE-*. Never enable a
+     bucket C rule with source any / 10.0.0.0/8 / 172.x: on ENT, Internal
+     = XLC_AXA.
+  Plus: existing ENT DMZ -> DMZ rules with broad addresses now also cover
+  AS400/EPAS/GEP: review.
 
 -------------------------------------------------------------------------------
-2. PLAN D'ACTION
+2. DETAILED ACTION PLAN
 -------------------------------------------------------------------------------
-Conventions : <DG-CLD>, <DG-ENT> = device-groups des vsys CLD/ENT dans Panorama
-              <vsys-ENT>, <vsys-CLD> = id vsys (ex. vsys44 / vsys43)
-              Tag de toutes les nouvelles regles : XLC-CLD-MERGE
 
-=== PHASE A : AVANT (J-1 / avant la fenetre, sans impact) ===================
+=== P - PREPARATION (today, no impact) ======================================
+P0  Backups: FW "save config to pre-merge-xlc.xml"; Panorama configure
+    "save config to xlc-pre-merge-panorama.xml"; note Config Audit version.
+P1  Static route names (VR ENT and VR CLD) -> RT_ENT_x / RT_CLD_x.
+P2  vsys ids -> VSYS_ENT / VSYS_CLD.
+P3  Name collisions DG_CLD vs DG_ENT (rules, addresses, groups, services,
+    tags): rename in DG_CLD before merge (merge overwrites same names).
+P4  Interface references in NAT rules (GUI, Policies > NAT, filter):
+      DG_CLD : ( to-interface eq ae2.1343 ) or ( to-interface eq ae1.3933 )
+      DG_CLD : rules using source-translation "interface" on ae2.1343/ae1.3933
+      After merge, DG_ENT: same filter for ae2.2131 / ae1.3077
+    -> set to-interface any or remove, otherwise push fails.
+P5  Confirm with app teams: AS400/EPAS use 10.38.34.x for XL targets.
+P6  Confirm XL EU1/EU2 NAT + announcement of 10.38.34.x are in place
+    (DC engineer).
+P7  Decision ae2.1349 + tell Verizon: remove 10.107.60.0/26, not /22,
+    if 1349 still used.
 
-A1. Backups
-    Firewall (CLI) :
-      save config to pre-merge-xlc.xml
-    Panorama : Panorama > Setup > Operations
-      > "Save named Panorama configuration snapshot" -> pre-merge-xlc-panorama
-    Panorama : Panorama > Setup > Operations > "Export device state" du FW
-    Noter la version : Panorama > Config Audit (n° de version courante).
+=== F - FW CHECKS BEFORE (FW CLI) ===========================================
+F1  Intrazone ENT (target-vsys VSYS_ENT): DMZ -> DMZ test
+    -> deny: ZONE_SRV = DMZ. allow: create dedicated zone.
+F2  ENT NAT SNAT 10.107.28.0/22: rule name + Destination Interface.
 
-A2. Releves de reference (CLI FW, a garder pour comparer apres)
-      show routing route virtual-router FR-XLC-ENT-PR
-      show routing route virtual-router FR-XLC-CLD-PR
-      show interface logical | match XLC
-      show arp ae2.1343
-      show arp ae1.3933
-      show arp ae2.1349
+=== M - PRE-STAGE DG ONLY (today, commit to Panorama, NO push) ==============
+M1  Partial merge DG_CLD -> DG_ENT (objects then rules).
+M2  GUI, DG_ENT: bucket A/B/C review, zones, move above ENT deny,
+    tag XLC-CLD-MERGE. Merged rules can stay enabled ONLY if they cannot
+    match before the move (zone ZONE_SRV rules targeting 1343/3933 nets);
+    if unsure, disable and enable in the window.
+M3  New ENT rules XLC-MERGE-XL-to-AXA / XLC-MERGE-AXA-to-XL (+ profiles).
+M4  Commit partial admin ADMIN_USER to Panorama. No push.
+    (These DG rules are harmless if pushed early: the server nets are still
+    behind ae2.2130/CLD, so XL NAT traffic never reaches them via 3075.)
 
-A3. Checks de decision
-    a) Intrazone ENT (apres set system setting target-vsys <vsys-ENT>) :
-         test security-policy-match from DMZ to DMZ source 10.37.250.10 destination 10.107.60.10 protocol 6 destination-port 445
-       -> intrazone-default deny = on garde DMZ ; sinon zones dediees [R5]
-    b) Flux serveurs -> XL (Monitor > Traffic, vsys CLD, 30 jours) :
-         ( interface.dst eq ae1.3077 ) and ( ( interface.src eq ae2.1343 ) or ( interface.src eq ae1.3933 ) or ( interface.src eq ae2.1349 ) )
-    c) Utilisation ae2.1349 (Monitor > Traffic) :
-         ( interface.src eq ae2.1349 ) or ( interface.dst eq ae2.1349 )
-       -> decision R1
-    d) Regle NAT SNAT 10.107.28.0/22 dans <DG-ENT> : noter Destination
-       Interface [R7]
+=== C - CUTOVER (change window) =============================================
+C0  Bridge open. Check Config Audit: nobody else has pending template
+    changes on SEDC-FWF-ENTITY.
+C1  Template changes (Panorama CLI, configure):
+      a) VR CLD: delete RT_CLD_1..8
+      b) move ae2.1343 / ae1.3933 (VR, vsys import, zone)
+      c) VR ENT: delete RT_ENT_1..8, add 8 new routes
+      d) if F2: NAT_ENT_SNAT to-interface any
+      e) enable merged/disabled rules needed (bucket A, M3)
+C2  Commit partial admin ADMIN_USER, then GUI Push to Devices:
+      DG_ENT + DG_CLD + template SEDC-FWF-ENTITY, both HA peers.
+      (Preview Changes + Validate first.)
+C3  FW checks: interfaces, routes, pings, policy/NAT tests per flow
+    (one test per row of the zone table), drop counters.
+C4  Upstream in order: SCP statics+BGP -> PS-RTR -> NTT AXA_to_XLC_in ->
+    EU FWs/Verizon EUDC/AMERDC -> Verizon ADD FROM-AXAXL-FIREWALL (step 7).
+    Never announce 10.224.240/20, 10.38.45/24, 209.201.128/17,
+    193.195.180.206/32 towards XL.
+C5  Tests AS400 / EPAS / GEP + XL WLC (Monitor > Traffic on 10.38.34.224/27).
+C6  Tests OK -> Verizon REMOVES FROM-AXAGO-AXAXLVRF-LAN (step 5).
+C7  Failover Clichy / Lognes.
+C8  GO / NO-GO (30 min max on a blocking issue -> rollback).
 
-A4. Pre-staging Panorama (commit Panorama seulement, PAS de push)
-    a) Objets : Objects > Addresses / Address Groups / Services, filtrer
-       sur <DG-CLD>. Pour chaque objet utilise par les regles CLD :
-       - selectionner > Move > "Move to other device group" -> Shared ou
-         DG parent commun (reste visible par CLD et ENT = rollback OK)
-       - si conflit de nom avec un objet ENT de valeur differente : renommer
-    b) Creer l'objet source XL NATe :
-         Objects > Addresses > Add
-           Name : XL-EUDC-NAT-AS400-EPAS
-           Type : IP Range  10.38.34.225-10.38.34.248
-           Location : <DG-ENT> (ou Shared)
-    c) Si zones dediees retenues : Network > Zones (Template SEDC-FWF-ENTITY,
-       Vsys <vsys-ENT>) > Add XLC-T3 / XLC-PIAAS, type Layer3, meme
-       Zone Protection / Log Setting que DMZ. Pas d'interface pour l'instant.
-    d) Clone des regles securite CLD -> ENT :
-         Policies > Security > Device Group <DG-CLD>
-         selectionner les regles > Clone
-           Destination : <DG-ENT>, Rule type : Pre Rulebase
-           Position : selon l'ordre ENT (avant les deny generaux)
-           cocher "Error out on first detected error"
-         Puis dans <DG-ENT> : adapter zones selon le mapping [R6],
-         ajouter tag XLC-CLD-MERGE, laisser les regles DISABLED.
-    e) Nouvelle regle XL entrant (DISABLED) dans <DG-ENT> :
-         Name   : XLC-MERGE-XL-to-AS400-EPAS-GEP
-         From   : Internal   Source : XL-EUDC-NAT-AS400-EPAS
-         To     : DMZ (ou XLC-T3 / XLC-PIAAS)
-         Dest   : 10.107.60.0/26, 10.39.216.0/24, 10.143.0.0/20,
-                  10.143.192.0/23, 10.205.16.0/20, 10.205.32.0/20
-         Appli/services : reprendre ceux des regles CLD XL existantes
-         Profils : meme groupe de profils que les regles DMZ ENT
-    f) NAT : Policies > NAT, <DG-CLD> > Clone des regles eventuelles vers
-       <DG-ENT> (disabled). Preparer la modif de la regle SNAT
-       10.107.28.0/22 [R7] sans la commiter si elle est en prod.
-    g) Commit > Commit to Panorama (pas de push). Verifier "Preview Changes".
-
-=== PHASE B : PENDANT (fenetre de change) ===================================
-
-B1. Bridge ouvert : AXA GO (FW + SCP/PS-RTR Ghalioun), XL/NTT, Verizon,
-    AS400 team / Rich Best, EPAS Jihane El Hamoudi, AXA XL network.
-
-B2. Firewall - modifs Panorama (UN SEUL push template + DG)
-    Template SEDC-FWF-ENTITY :
-    a) Network > Virtual Routers > FR-XLC-CLD-PR > Static Routes :
-       supprimer les 8 routes via ae2.1343 / ae1.3933 (liste 1.4)
-    b) Network > Interfaces > Ethernet > ae2.1343 > onglet Config :
-         Virtual System : <vsys-ENT>
-         Virtual Router : FR-XLC-ENT-PR
-         Security Zone  : DMZ (ou XLC-T3)
-       Comment : mettre a jour (ex. XLC_T3_FWENT_1343_L3OUT)
-    c) Idem ae1.3933 -> <vsys-ENT> / FR-XLC-ENT-PR / DMZ (ou XLC-PIAAS)
-    d) Network > Virtual Routers > FR-XLC-ENT-PR > Static Routes :
-       supprimer les 8 routes via 10.107.60.82, creer les 8 routes (1.4)
-       (Interface + Next Hop IP renseignes, metric 10)
-    e) Verifier Device > Virtual Systems > <vsys-ENT> > Interfaces :
-       ae2.1343 et ae1.3933 presentes ; absentes de <vsys-CLD>
-    Device-groups :
-    f) <DG-ENT> : enable des regles tag XLC-CLD-MERGE + regle XL entrant
-    g) <DG-ENT> : appliquer la modif NAT SNAT 10.107.28.0/22 si necessaire
-    h) Commit > Commit and Push
-         Push Scope : <DG-ENT>, <DG-CLD>, Template SEDC-FWF-ENTITY
-         (les deux peers HA)
-       Preview Changes + Validate avant push. Si erreur de validation :
-       corriger, ne pas forcer.
-
-B3. Checks firewall immediats (CLI)
-      show interface ae2.1343
-      show interface ae1.3933
-        -> vsys ENT, VR FR-XLC-ENT-PR, zone attendue, state up
-      show routing route virtual-router FR-XLC-ENT-PR
-        -> 8 routes via .41/.50, plus aucune via 10.107.60.82
-      test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.143.0.10
-      test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.107.60.10
-      test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.38.34.225
-        -> ae1.3075 / 172.18.250.18
-      ping source 10.38.44.46 host 10.38.44.41
-      ping source 10.227.53.49 host 10.227.53.50
-      show arp ae2.1343
-      show arp ae1.3933
-      (target-vsys <vsys-ENT>)
-      test security-policy-match from Internal to DMZ source 10.38.34.225 destination 10.107.60.10 protocol 6 destination-port 446
-      test nat-policy-match from External to DMZ source <IP intranet test> destination 10.107.60.10 protocol 6 destination-port 23
-      show counter global filter delta yes severity drop
-
-B4. Upstream (ordre corrige [R3])
-    1. SCP SE302/SE212-PS-SCP-11 (VRF XLC_AXA) : statiques vers 172.18.250.17
-       + redistribution BGP vers PS-RTR (runbook step 3)
-       SANS 10.224.240.0/20, 10.38.45.0/24, 209.201.128.0/17,
-       193.195.180.206/32 [R2]
-    2. PS-RTR : verif routes + annonce BGP vers NTT 172.18.250.5 / .1 (step 4)
-    3. XL NTT FWs : AXA_to_XLC_in + verif routage vers PS-RTR (step 6)
-    4. XL EU FWs : prefix-list LHR-EUDC-Local_Nets_PI-Out (10.38.34.x)
-       Verizon EUDC : PL_LHR-EUDC-Local_Nets_PI-IN
-       AMERDC XL External FWs : statiques vers VLAN1821 (SS-EXTERNAL)
-    5. Verizon : AJOUT FROM-AXAXL-FIREWALL (step 7)
-
-B5. Tests (steps 8-10) : AS400 Pre-Prod, EPAS, GEP apps + XL WLC
-    Pendant les tests, sur le FW :
-      show session all filter source 10.38.34.225
-      Monitor > Traffic : ( addr.src in 10.38.34.224/27 ) and ( action neq allow )
-
-B6. Seulement si tests OK : Verizon RETIRE FROM-AXAGO-AXAXLVRF-LAN (step 5)
-    (attention 10.107.60.0/22 vs ae2.1349 [R1])
-
-B7. Failover Clichy / Lognes (steps 11-15)
-
-B8. Go / No-Go : si KO non resolu en 30 min -> rollback (section 3)
-
-=== PHASE C : APRES (J+1 a J+15) ============================================
-
-C1. Surveillance J+1 : Monitor > Traffic sur ae2.1343 / ae1.3933,
-    denies et intrazone ; ACC sur <vsys-ENT>.
-C2. Desactiver les anciennes regles ENT devenues inutiles (vers 2130) apres
-    quelques jours sans hit (Policy Optimizer > rule usage).
-C3. Cleanup (change separe, apres periode de stabilisation) :
-    - Decision et traitement ae2.1349 [R1]
-    - Supprimer routes ENT restantes via 10.107.60.82
-    - Desactiver puis supprimer ae2.2130, ae2.2131, ae1.3077 (+ ae2.1349)
-    - Supprimer VR FR-XLC-CLD-PR, vsys CLD, zones CLD
-    - Panorama : supprimer regles/objets du <DG-CLD>, puis le DG
-      (retirer le vsys du DG avant), Commit and Push
-    - Equipe ACI : suppression L3Out 2130 / 2131
-    - Mise a jour schema Visio (SEDC POD Logical view) + doc
+=== A - AFTER (separate change) =============================================
+  ae2.1349, delete ae2.2130/2131/3077 + remaining routes, VR/vsys/zones CLD,
+  DG_CLD, ACI L3Out 2130/2131, remove disabled bucket B/C rules, Visio.
 
 -------------------------------------------------------------------------------
 3. ROLLBACK
 -------------------------------------------------------------------------------
-Declencheur : flux AS400/EPAS/GEP KO (Intranet ou XL) non resolu en 30 min,
-ou commit/push en erreur.
+RB1 Upstream reverse: Verizon re-adds FROM-AXAGO-AXAXLVRF-LAN, removes
+    FROM-AXAXL-FIREWALL; EU FWs / NTT / PS-RTR / SCP remove their adds.
+RB2 Panorama: load config from xlc-pre-merge-panorama.xml, commit, push
+    DG_ENT + DG_CLD + template (check Config Audit: no other admin commit
+    since P0, otherwise revert manually = reverse of C1).
+RB3 Emergency FW: load config from pre-merge-xlc.xml + commit, then
+    re-sync Panorama before any push.
+RB4 Verify: interfaces back in CLD, CLD routes via .41/.50, ENT routes via
+    .82, pings, app tests.
 
-R-1. Upstream en ordre inverse (avant le FW)
-     1. Verizon : re-ajouter FROM-AXAGO-AXAXLVRF-LAN (si deja retire)
-     2. Verizon : retirer FROM-AXAXL-FIREWALL
-     3. Verizon EUDC / XL EU FWs / AMERDC : retirer les ajouts 10.38.34.x
-     4. NTT : retirer les routes de AXA_to_XLC_in
-     5. SCP / PS-RTR : retirer statiques + annonces BGP
+===============================================================================
+4. COMMAND-ONLY PLAN
+===============================================================================
 
-R-2. Firewall via Panorama (methode recommandee)
-     Option A - retour arriere manuel (le plus sur, modifs ciblees) :
-       Template SEDC-FWF-ENTITY :
-         - VR ENT : supprimer les 8 routes via .41/.50,
-           recreer les 8 routes via 10.107.60.82 / ae2.2130
-         - ae2.1343 et ae1.3933 : Virtual System <vsys-CLD>,
-           Virtual Router FR-XLC-CLD-PR, zone DMZ (CLD)
-         - VR CLD : recreer les 8 routes via .41 / .50
-       <DG-ENT> : disable des regles tag XLC-CLD-MERGE, NAT remis a l'etat
-       initial
-       Commit and Push (DG-ENT, DG-CLD, template)
-     Option B - snapshot :
-       Panorama > Setup > Operations > Load named Panorama configuration
-       snapshot > pre-merge-xlc-panorama (ou Config Audit > version
-       pre-change > Load)
-       Commit to Panorama, puis Push DG + template.
-       ATTENTION : recharge tout Panorama -> s'assurer qu'aucune autre
-       equipe n'a commite entre-temps (Config Audit).
+######## P0 - BACKUP
+# FW active (configure):
+save config to pre-merge-xlc.xml
+# Panorama (configure):
+save config to xlc-pre-merge-panorama.xml
 
-R-3. Secours local si Panorama indisponible (CLI FW actif) :
-       load config from pre-merge-xlc.xml
-       commit
-     Puis resynchroniser Panorama (sinon le prochain push ecrase).
-     Le DG CLD n'ayant pas ete modifie, il est deja coherent.
+######## P1 / P2 - NAMES (Panorama, configure)
+show template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route
+show template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route
+show template SEDC-FWF-ENTITY config devices localhost.localdomain vsys
 
-R-4. Verif post-rollback
-       show interface logical | match XLC   (= releve A2)
-       show routing route virtual-router FR-XLC-ENT-PR
-       show routing route virtual-router FR-XLC-CLD-PR
-       ping source 10.38.44.46 host 10.38.44.41
-       ping source 10.227.53.49 host 10.227.53.50
-     + tests AS400 / EPAS / GEP par les app owners.
+######## F1 / F2 - FW CLI
+set system setting target-vsys VSYS_ENT
+test security-policy-match from DMZ to DMZ source 10.37.250.10 destination 10.107.60.10 protocol 6 destination-port 445
+test nat-policy-match from External to DMZ source 10.142.5.10 destination 10.107.60.20 protocol 6 destination-port 23
+set system setting target-vsys none
 
--------------------------------------------------------------------------------
-4. QUESTIONS OUVERTES AVANT LE CHANGE
--------------------------------------------------------------------------------
-  Q1. ae2.1349 (iSeries PROD) : encore utilisee ? migree ? [R1]
-  Q2. Intrazone-default vsys ENT : deny ? -> zone DMZ ou zones dediees [R5]
-  Q3. NAT SNAT 10.107.28.0/22 : Destination Interface = ae2.2130 ? [R7]
-  Q4. Flux initiés par les serveurs vers XL via ae1.3077 ? [R8]
-  Q5. Noms exacts des DG CLD / ENT et des vsys dans Panorama.
+######## M1 - PARTIAL MERGE (Panorama, configure)
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/tag to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/tag
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/address to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/address
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/address-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/address-group
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/service to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/service
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/service-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/service-group
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/application-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/application-group
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/application-filter to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/application-filter
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/profile-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/profile-group
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/pre-rulebase/security to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/pre-rulebase/security
+load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/pre-rulebase/nat to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/pre-rulebase/nat
+# "no such node" on an object type = empty in DG_CLD -> skip
+# M2 in GUI: buckets A/B/C, zones, move above deny, tag XLC-CLD-MERGE, P4 filter
+
+######## M3 - NEW ENT RULES (Panorama, configure)
+set device-group DG_ENT address XLC-NAT-10.38.34.225-248 ip-range 10.38.34.225-10.38.34.248
+set device-group DG_ENT address XLC-AS400-10.107.60.0_26 ip-netmask 10.107.60.0/26
+set device-group DG_ENT address XLC-T3-10.38.45.0_24 ip-netmask 10.38.45.0/24
+set device-group DG_ENT address XLC-EPAS-10.39.216.0_24 ip-netmask 10.39.216.0/24
+set device-group DG_ENT address XLC-PIAAS-10.143.0.0_20 ip-netmask 10.143.0.0/20
+set device-group DG_ENT address XLC-PIAAS-10.143.192.0_23 ip-netmask 10.143.192.0/23
+set device-group DG_ENT address XLC-PIAAS-10.205.16.0_20 ip-netmask 10.205.16.0/20
+set device-group DG_ENT address XLC-PIAAS-10.205.32.0_20 ip-netmask 10.205.32.0/20
+set device-group DG_ENT address-group XLC-AS400-EPAS-GEP-NETS static [ XLC-AS400-10.107.60.0_26 XLC-T3-10.38.45.0_24 XLC-EPAS-10.39.216.0_24 XLC-PIAAS-10.143.0.0_20 XLC-PIAAS-10.143.192.0_23 XLC-PIAAS-10.205.16.0_20 XLC-PIAAS-10.205.32.0_20 ]
+set device-group DG_ENT pre-rulebase security rules XLC-MERGE-XL-to-AXA from Internal to ZONE_SRV source XLC-NAT-10.38.34.225-248 destination XLC-AS400-EPAS-GEP-NETS application any service any action allow log-end yes log-setting LOG_PROFILE profile-setting group PROFILE_GROUP tag XLC-CLD-MERGE
+set device-group DG_ENT pre-rulebase security rules XLC-MERGE-AXA-to-XL from ZONE_SRV to Internal source XLC-AS400-EPAS-GEP-NETS destination XLC-NAT-10.38.34.225-248 application any service any action allow log-end yes log-setting LOG_PROFILE profile-setting group PROFILE_GROUP tag XLC-CLD-MERGE
+# (create tag first if needed: set device-group DG_ENT tag XLC-CLD-MERGE color color1)
+# Place above the ENT deny rule (GUI drag, or: move device-group DG_ENT pre-rulebase security rules XLC-MERGE-XL-to-AXA before <ENT_DENY_RULE>)
+
+######## M4 - COMMIT DG ONLY (Panorama, configure) - NO PUSH
+commit partial admin ADMIN_USER description "XLC merge - DG prestage"
+
+######## C1 - CUTOVER TEMPLATE CHANGES (Panorama, configure)
+# a) VR CLD routes
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_1
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_2
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_3
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_4
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_5
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_6
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_7
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_8
+# b) interfaces
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface ae2.1343
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface ae1.3933
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 ae2.1343
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 ae1.3933
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD import network interface ae2.1343
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD import network interface ae1.3933
+set template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_ENT import network interface [ ae2.1343 ae1.3933 ]
+set template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_ENT zone ZONE_SRV network layer3 [ ae2.1343 ae1.3933 ]
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR interface [ ae2.1343 ae1.3933 ]
+# c) VR ENT routes
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_1
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_2
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_3
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_4
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_5
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_6
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_7
+delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_8
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.107.60.0_26 destination 10.107.60.0/26 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.38.45.0_24 destination 10.38.45.0/24 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.39.216.0_24 destination 10.39.216.0/24 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.0.0_20 destination 10.143.0.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.192.0_23 destination 10.143.192.0/23 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.16.0_20 destination 10.205.16.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.32.0_20 destination 10.205.32.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.224.240.0_20 destination 10.224.240.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+# d) only if F2 showed to-interface ae2.2130
+set device-group DG_ENT pre-rulebase nat rules NAT_ENT_SNAT to-interface any
+
+######## C2 - COMMIT + PUSH
+commit partial admin ADMIN_USER description "XLC CLD to ENT merge - cutover"
+# GUI: Commit > Push to Devices > DG_ENT + DG_CLD + template SEDC-FWF-ENTITY > Preview > Validate > Push
+
+######## C3 - FW CHECKS (FW CLI)
+show interface ae2.1343
+show interface ae1.3933
+show routing route virtual-router FR-XLC-ENT-PR
+ping source 10.38.44.46 host 10.38.44.41
+ping source 10.227.53.49 host 10.227.53.50
+set system setting target-vsys VSYS_ENT
+test security-policy-match from Internal to ZONE_SRV source 10.38.34.225 destination 10.107.60.20 protocol 6 destination-port 446
+test security-policy-match from ZONE_SRV to Internal source 10.107.60.20 destination 10.38.34.225 protocol 6 destination-port 446
+test security-policy-match from External to ZONE_SRV source 10.142.5.10 destination 10.107.60.20 protocol 6 destination-port 23
+test security-policy-match from ZONE_SRV to External source 10.107.60.20 destination 10.142.5.10 protocol 6 destination-port 443
+test security-policy-match from ZONE_SRV to ZONE_SRV source 10.39.216.244 destination 10.107.60.20 protocol 6 destination-port 446
+test nat-policy-match from External to ZONE_SRV source 10.142.5.10 destination 10.107.60.20 protocol 6 destination-port 23
+set system setting target-vsys none
+show counter global filter delta yes severity drop
+
+######## RB - ROLLBACK
+# Panorama (configure):
+load config from xlc-pre-merge-panorama.xml
+commit partial admin ADMIN_USER description "XLC merge ROLLBACK"
+# GUI: Push to Devices > DG_ENT + DG_CLD + template SEDC-FWF-ENTITY
+# Emergency FW (configure):
+load config from pre-merge-xlc.xml
+commit
 ===============================================================================
