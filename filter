@@ -1,0 +1,16 @@
+FW TRAFFIC LOG FILTERS - Monitor > Traffic, vsys FR-XLC-CLD-PR, last 30 days
+(ae1.3077 = VRF XLC, the path that disappears)
+ 
+[F1] 10.224.0.0/13 hosts seen via VRF XLC that are NOT in the 24-host NAT list
+     -> every IP found here needs a NAT on XL EU1/EU2 (or a decision)
+( addr in 10.224.0.0/13 ) and ( ( interface.src eq ae1.3077 ) or ( interface.dst eq ae1.3077 ) ) and ( action eq allow ) and !( addr in 10.224.240.0/20 ) and !( addr in 10.227.53.48/29 ) and !( addr in 10.224.56.66 ) and !( addr in 10.224.100.111 ) and !( addr in 10.225.40.185 ) and !( addr in 10.225.40.182 ) and !( addr in 10.225.40.183 ) and !( addr in 10.225.40.178 ) and !( addr in 10.225.56.5 ) and !( addr in 10.228.49.34 ) and !( addr in 10.228.49.114 ) and !( addr in 10.228.49.113 ) and !( addr in 10.228.48.91 ) and !( addr in 10.228.49.112 ) and !( addr in 10.227.13.230 ) and !( addr in 10.225.40.86 ) and !( addr in 10.224.40.103 ) and !( addr in 10.224.40.53 ) and !( addr in 10.224.65.175 ) and !( addr in 10.228.49.65 ) and !( addr in 10.224.24.10 ) and !( addr in 10.224.40.9 ) and !( addr in 10.228.49.8 ) and !( addr in 10.224.65.45 ) and !( addr in 10.225.48.139 ) and !( addr in 10.224.10.31 )
+ 
+[F2] All flows via VRF XLC that will go to the INTRANET/GWAN after the merge
+     (excludes what ENT still sends to XLC_AXA, incl. 10.118.0.0/15 which
+      covers 10.119.0.0/19, and 10.224.0.0/13 handled by F1)
+( ( interface.src eq ae1.3077 ) or ( interface.dst eq ae1.3077 ) ) and ( action eq allow ) and !( addr in 10.38.34.0/23 ) and !( addr in 10.38.40.0/22 ) and !( addr in 10.73.0.0/16 ) and !( addr in 10.76.0.0/16 ) and !( addr in 10.77.152.0/22 ) and !( addr in 10.107.3.0/24 ) and !( addr in 10.118.0.0/15 ) and !( addr in 10.224.0.0/13 )
+ 
+[F3] Same as F2 without 10.80.0.0/16 (AMERDC already known)
+     -> the OTHER flows that will move to Intranet/GWAN
+( ( interface.src eq ae1.3077 ) or ( interface.dst eq ae1.3077 ) ) and ( action eq allow ) and !( addr in 10.38.34.0/23 ) and !( addr in 10.38.40.0/22 ) and !( addr in 10.73.0.0/16 ) and !( addr in 10.76.0.0/16 ) and !( addr in 10.77.152.0/22 ) and !( addr in 10.107.3.0/24 ) and !( addr in 10.118.0.0/15 ) and !( addr in 10.224.0.0/13 ) and !( addr in 10.80.0.0/16 )
+ 
