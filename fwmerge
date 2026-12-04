@@ -1,140 +1,361 @@
-zi@SEDC1-FWF-ENTITY(active)> show interface logical | match XLC
-ae1.2216                  395   44   External         vr:FR-XLC-ENT-PR         2216   10.247.7.145/29
-ae1.3075                  402   44   Internal         vr:FR-XLC-ENT-PR         3075   172.18.250.17/29
-ae1.3077                  393   43   Internal         vr:FR-XLC-CLD-PR         3077   10.107.60.65/28
-ae1.3933                  394   43   DMZ              vr:FR-XLC-CLD-PR         3933   10.227.53.49/29
-ae2.1343                  397   43   DMZ              vr:FR-XLC-CLD-PR         1343   10.38.44.46/29
-ae2.1349                  138   43   DMZ              vr:FR-XLC-CLD-PR         1349   10.107.60.193/26
-ae2.2075                  403   44   DMZ              vr:FR-XLC-ENT-PR         2075   10.36.250.121/29
-ae2.2130                  400   44   DMZ              vr:FR-XLC-ENT-PR         2130   10.107.60.81/28
-ae2.2131                  399   43   DMZ              vr:FR-XLC-CLD-PR         2131   10.107.60.129/28
+===============================================================================
+ MERGE FR-XLC-CLD-PR -> FR-XLC-ENT-PR  (SEDC1-FWF-ENTITY)
+ Analyse, plan d'action (avant / pendant / apres), rollback, actions Panorama
+ Perimetre detaille : partie firewall (AXA GO - Amine)
+ Ref runbook : XL CLD FW Removal_runbook 1.1.xlsx
+===============================================================================
 
+-------------------------------------------------------------------------------
+0. REPONSE COURTE : MERGE DES DG
+-------------------------------------------------------------------------------
+Oui. CLD et ENT sont deux VSYS distincts sur le meme boitier (vsys 43 = CLD,
+vsys 44 = ENT), geres par Panorama (template SEDC-FWF-ENTITY + device-groups
+par vsys).
+On merge donc la conf CLD DANS ENT :
+  - Device-group (policies/objets) : regles securite + NAT du DG CLD
+    -> clonees dans le DG ENT (en adaptant les zones). Le DG CLD reste intact
+    jusqu'au cleanup = rollback facile.
+  - Template (reseau) : interfaces ae2.1343 et ae1.3933 -> vsys ENT,
+    VR FR-XLC-ENT-PR, zone ENT. Routes statiques recreees dans le VR ENT.
+  - Le DG CLD, le vsys CLD et le VR CLD sont supprimes plus tard (cleanup),
+    pas le jour J.
 
+-------------------------------------------------------------------------------
+1. ANALYSE
+-------------------------------------------------------------------------------
+1.1 Etat actuel (show interface logical / show routing route)
 
+  VSYS / VR ENT (FR-XLC-ENT-PR)
+    ae1.2216  10.247.7.145/29   External  INTRANET (default -> 10.247.7.146)
+    ae1.3075  172.18.250.17/29  Internal  Interco VRF XLC_AXA (-> 172.18.250.18)
+    ae2.2075  10.36.250.121/29  DMZ       XLC Workspace POD (10.37.250.0/23)
+    ae2.2130  10.107.60.81/28   DMZ       L3Out ACI vers CLD (-> .82)
 
-aelhijazi@SEDC1-FWF-ENTITY(active)> show routing route virtual-router FR-XLC-ENT-PR
+  VSYS / VR CLD (FR-XLC-CLD-PR)
+    ae1.3077  10.107.60.65/28   Internal  Interco VRF XLC (-> .66, 10/8 + 172.x)
+    ae1.3933  10.227.53.49/29   DMZ       PIAAS / GEP / EPAS (-> .50)
+    ae2.1343  10.38.44.46/29    DMZ       L3Out XLC T3 / AS400 (-> .41)
+    ae2.1349  10.107.60.193/26  DMZ       AXL_PROD_ISERIES EPG (connected)
+    ae2.2131  10.107.60.129/28  DMZ       L3Out ACI vers ENT (default -> .130)
 
-flags: A:active, ?:loose, C:connect, H:host, S:static, ~:internal, R:rip, O:ospf, B:bgp,
-       Oi:ospf intra-area, Oo:ospf inter-area, O1:ospf ext-type-1, O2:ospf ext-type-2, E:ecmp, M:multicast
+1.2 Flux avant / apres
+  AVANT
+    XL -> Verizon -> VRF XLC -> CLD (ae1.3077) -> ae2.1343 / ae1.3933
+    Intranet -> ENT (SNAT 10.107.28.0/22) -> ACI 2130/2131 -> CLD -> serveurs
+  APRES
+    XL -> XL EU FWs (NAT 10.38.34.225-248) -> Verizon -> XL NTT FW
+       -> PS-RTR -> SCP (VRF XLC_AXA) -> ENT ae1.3075 -> ae2.1343 / ae1.3933
+    Intranet -> ENT -> ae2.1343 / ae1.3933 en direct (plus de hop ACI)
 
+1.3 Routage ENT : ce qui est OK
+  - Retour vers IP NAT XL 10.38.34.225-248 : couvert par
+    10.38.34.0/23 -> 172.18.250.18 (ae1.3075). Rien a ajouter.
+  - Routes AXA de CLD via .130 (10.142/16, 10.148.20x, 172.20.x, 10.107.28/22,
+    10.34/21 ...) : dans ENT elles suivent le default 10.247.7.146. Aucun
+    chevauchement avec les statiques XLC_AXA d'ENT. OK.
+  - Routes CLD via .66 (10/8, 172.x, 209.201.128/17, 193.195.180.206) :
+    NON reprises (volontaire, ae1.3077 n'est pas migree).
+  - Les IP firewall ne changent pas (.46 / .49) : aucun impact ARP/next-hop
+    cote voisins T3 / PIAAS (meme IP, meme MAC de sous-interface).
 
-VIRTUAL ROUTER: FR-XLC-ENT-PR (id 44)
-  ==========
-destination                                 nexthop                                 metric flags      age   interface          next-AS
-0.0.0.0/0                                   10.247.7.146                            10     A S              ae1.2216
-10.36.250.120/29                            10.36.250.121                           0      A C              ae2.2075
-10.36.250.121/32                            0.0.0.0                                 0      A H
-10.37.250.0/23                              10.36.250.122                           10     A S E            ae2.2075
-10.37.250.0/23                              10.36.250.123                           10     A S E            ae2.2075
-10.38.34.0/23                               172.18.250.18                           10     A S              ae1.3075
-10.38.40.0/22                               172.18.250.18                           10     A S              ae1.3075
-10.38.45.0/24                               10.107.60.82                            10     A S              ae2.2130
-10.39.216.0/24                              10.107.60.82                            10     A S              ae2.2130
-10.73.0.0/17                                172.18.250.18                           10     A S              ae1.3075
-10.73.94.152/29                             172.18.250.18                           10     A S              ae1.3075
-10.73.128.0/17                              172.18.250.18                           10     A S              ae1.3075
-10.76.0.0/16                                172.18.250.18                           10     A S              ae1.3075
-10.76.0.0/19                                172.18.250.18                           10     A S              ae1.3075
-10.76.104.0/21                              172.18.250.18                           10     A S              ae1.3075
-10.76.148.0/22                              172.18.250.18                           10     A S              ae1.3075
-10.76.160.0/22                              172.18.250.18                           10     A S              ae1.3075
-10.77.152.0/22                              172.18.250.18                           10     A S              ae1.3075
-10.107.3.0/24                               172.18.250.18                           10     A S              ae1.3075
-10.107.60.0/26                              10.107.60.82                            10     A S              ae2.2130
-10.107.60.80/28                             10.107.60.81                            0      A C              ae2.2130
-10.107.60.81/32                             0.0.0.0                                 0      A H
-10.118.0.0/15                               172.18.250.18                           10     A S              ae1.3075
-10.118.128.0/20                             172.18.250.18                           10     A S              ae1.3075
-10.118.192.0/18                             172.18.250.18                           10     A S              ae1.3075
-10.119.128.0/20                             172.18.250.18                           10     A S              ae1.3075
-10.119.192.0/18                             172.18.250.18                           10     A S              ae1.3075
-10.143.0.0/20                               10.107.60.82                            10     A S              ae2.2130
-10.143.192.0/23                             10.107.60.82                            10     A S              ae2.2130
-10.205.16.0/20                              10.107.60.82                            10     A S              ae2.2130
-10.205.32.0/20                              10.107.60.82                            10     A S              ae2.2130
-10.224.56.66/32                             172.18.250.18                           10     A S              ae1.3075
-10.224.56.67/32                             172.18.250.18                           10     A S              ae1.3075
-10.224.240.0/20                             10.107.60.82                            10     A S              ae2.2130
-10.247.7.144/29                             10.247.7.145                            0      A C              ae1.2216
-10.247.7.145/32                             0.0.0.0                                 0      A H
-172.18.250.16/29                            172.18.250.17                           0      A C              ae1.3075
-172.18.250.17/32                            0.0.0.0                                 0      A H
-total routes shown: 38
+1.4 Routage ENT : ce qui MANQUE dans le runbook (a faire dans le meme push
+    que le move d'interfaces)
 
-aelhijazi@SEDC1-FWF-ENTITY(active)>
-aelhijazi@SEDC1-FWF-ENTITY(active)>
-aelhijazi@SEDC1-FWF-ENTITY(active)>
-aelhijazi@SEDC1-FWF-ENTITY(active)>
-aelhijazi@SEDC1-FWF-ENTITY(active)> show routing route virtual-router FR-XLC-CLD-PR
+  A SUPPRIMER dans VR ENT (next-hop 10.107.60.82 / ae2.2130) :
+    10.38.45.0/24, 10.39.216.0/24, 10.107.60.0/26, 10.143.0.0/20,
+    10.143.192.0/23, 10.205.16.0/20, 10.205.32.0/20, 10.224.240.0/20
 
-flags: A:active, ?:loose, C:connect, H:host, S:static, ~:internal, R:rip, O:ospf, B:bgp,
-       Oi:ospf intra-area, Oo:ospf inter-area, O1:ospf ext-type-1, O2:ospf ext-type-2, E:ecmp, M:multicast
+  A CREER dans VR ENT :
+    Prefixe            Next-hop        Interface
+    10.107.60.0/26     10.38.44.41     ae2.1343
+    10.38.45.0/24      10.38.44.41     ae2.1343
+    10.39.216.0/24     10.227.53.50    ae1.3933
+    10.143.0.0/20      10.227.53.50    ae1.3933
+    10.143.192.0/23    10.227.53.50    ae1.3933
+    10.205.16.0/20     10.227.53.50    ae1.3933
+    10.205.32.0/20     10.227.53.50    ae1.3933
+    10.224.240.0/20    10.227.53.50    ae1.3933
+  (les connected 10.38.44.40/29 et 10.227.53.48/29 arrivent seules)
 
+  A SUPPRIMER dans VR CLD (sinon ECHEC DE COMMIT : interface plus dans le VR) :
+    10.38.45.0/24   -> 10.38.44.41  ae2.1343
+    10.107.60.0/26  -> 10.38.44.41  ae2.1343
+    10.39.216.0/24  -> 10.227.53.50 ae1.3933
+    10.143.0.0/20   -> 10.227.53.50 ae1.3933
+    10.143.192.0/23 -> 10.227.53.50 ae1.3933
+    10.205.16.0/20  -> 10.227.53.50 ae1.3933
+    10.205.32.0/20  -> 10.227.53.50 ae1.3933
+    10.224.240.0/20 -> 10.227.53.50 ae1.3933
 
-VIRTUAL ROUTER: FR-XLC-CLD-PR (id 43)
-  ==========
-destination                                 nexthop                                 metric flags      age   interface          next-AS
-0.0.0.0/0                                   10.107.60.130                           10     A S              ae2.2131
-10.0.0.0/8                                  10.107.60.66                            10     A S              ae1.3077
-10.34.0.0/21                                10.107.60.130                           10     A S              ae2.2131
-10.36.129.128/26                            10.107.60.130                           10     A S              ae2.2131
-10.37.160.212/32                            10.107.60.130                           10     A S              ae2.2131
-10.38.44.40/29                              10.38.44.46                             0      A C              ae2.1343
-10.38.44.46/32                              0.0.0.0                                 0      A H
-10.38.45.0/24                               10.38.44.41                             10     A S              ae2.1343
-10.38.200.0/25                              10.107.60.130                           10     A S              ae2.2131
-10.39.216.0/24                              10.227.53.50                            10     A S              ae1.3933
-10.102.12.0/23                              10.107.60.130                           10     A S              ae2.2131
-10.107.28.0/22                              10.107.60.130                           10     A S              ae2.2131
-10.107.60.0/26                              10.38.44.41                             10     A S              ae2.1343
-10.107.60.64/28                             10.107.60.65                            0      A C              ae1.3077
-10.107.60.65/32                             0.0.0.0                                 0      A H
-10.107.60.128/28                            10.107.60.129                           0      A C              ae2.2131
-10.107.60.129/32                            0.0.0.0                                 0      A H
-10.107.60.192/26                            10.107.60.193                           0      A C              ae2.1349
-10.107.60.193/32                            0.0.0.0                                 0      A H
-10.109.209.192/26                           10.107.60.130                           10     A S              ae2.2131
-10.140.80.0/24                              10.107.60.130                           10     A S              ae2.2131
-10.140.124.10/32                            10.107.60.130                           10     A S              ae2.2131
-10.142.0.0/16                               10.107.60.130                           10     A S              ae2.2131
-10.142.5.0/24                               10.107.60.130                           10     A S              ae2.2131
-10.142.21.0/24                              10.107.60.130                           10     A S              ae2.2131
-10.142.22.37/32                             10.107.60.130                           10     A S              ae2.2131
-10.143.0.0/20                               10.227.53.50                            10     A S              ae1.3933
-10.143.192.0/23                             10.227.53.50                            10     A S              ae1.3933
-10.148.200.0/24                             10.107.60.130                           10     A S              ae2.2131
-10.148.201.0/24                             10.107.60.130                           10     A S              ae2.2131
-10.148.204.0/24                             10.107.60.130                           10     A S              ae2.2131
-10.205.16.0/20                              10.227.53.50                            10     A S              ae1.3933
-10.205.32.0/20                              10.227.53.50                            10     A S              ae1.3933
-10.205.224.0/21                             10.107.60.130                           10     A S              ae2.2131
-10.205.240.0/20                             10.107.60.130                           10     A S              ae2.2131
-10.223.0.22/32                              10.107.60.130                           10     A S              ae2.2131
-10.224.240.0/20                             10.227.53.50                            10     A S              ae1.3933
-10.227.53.48/29                             10.227.53.49                            0      A C              ae1.3933
-10.227.53.49/32                             0.0.0.0                                 0      A H
-10.227.215.8/32                             10.107.60.130                           10     A S              ae2.2131
-10.236.4.0/22                               10.107.60.130                           10     A S              ae2.2131
-172.17.0.0/16                               10.107.60.66                            10     A S              ae1.3077
-172.18.128.0/20                             10.107.60.66                            10     A S              ae1.3077
-172.20.104.0/21                             10.107.60.130                           10     A S              ae2.2131
-172.20.112.0/24                             10.107.60.130                           10     A S              ae2.2131
-172.20.116.0/23                             10.107.60.130                           10     A S              ae2.2131
-172.20.206.103/32                           10.107.60.130                           10     A S              ae2.2131
-172.23.128.0/20                             10.107.60.66                            10     A S              ae1.3077
-172.23.192.0/20                             10.107.60.66                            10     A S              ae1.3077
-172.24.0.0/16                               10.107.60.66                            10     A S              ae1.3077
-172.25.128.0/20                             10.107.60.66                            10     A S              ae1.3077
-172.28.124.0/24                             10.107.60.66                            10     A S              ae1.3077
-172.28.128.0/20                             10.107.60.66                            10     A S              ae1.3077
-172.28.148.0/24                             10.107.60.130                           10     A S              ae2.2131
-172.28.149.0/24                             10.107.60.130                           10     A S              ae2.2131
-172.28.192.0/20                             10.107.60.66                            10     A S              ae1.3077
-172.29.56.0/23                              10.107.60.66                            10     A S              ae1.3077
-172.29.88.0/23                              10.107.60.66                            10     A S              ae1.3077
-172.29.116.0/23                             10.107.60.66                            10     A S              ae1.3077
-172.29.136.0/23                             10.107.60.66                            10     A S              ae1.3077
-193.195.180.206/32                          10.107.60.66                            10     A S              ae1.3077
-209.201.128.0/17                            10.107.60.66                            10     A S              ae1.3077
-total routes shown: 62
+1.5 Points de vigilance
+  [R1] ae2.1349 (iSeries PROD 10.107.60.192/26) absente du runbook.
+       - Le step 5 Verizon retire 10.107.60.0/22 -> couvre aussi
+         10.107.60.192/26 (et .64/28, .128/28).
+       - Si 1349 est encore utilisee : la migrer aussi, ou limiter le retrait
+         Verizon a 10.107.60.0/26.
+       - Au cleanup (suppression VR CLD) l'iSeries perdra sa gateway.
+       -> Decision a prendre AVANT le change (check sessions/ARP sur ae2.1349).
 
+  [R2] 10.224.240.0/20 est DANS le range UK XL DC 10.224.0.0/13.
+       Ne pas l'annoncer vers XLC_AXA (SCP / PS-RTR / NTT AXA_to_XLC_in),
+       sinon detournement d'une partie du DC UK. Le garder uniquement sur ENT.
+       Idem 10.38.45.0/24, 209.201.128.0/17, 193.195.180.206/32
+       (marques "no traffic seen") : ne pas annoncer.
+
+  [R3] Ordre runbook : step 5 (Verizon RETIRE l'ancien chemin) avant
+       step 7 (Verizon AJOUTE le nouveau) = coupure XL. Faire 7 avant 5,
+       et 5 seulement apres tests OK.
+
+  [R4] Coupure XL entre le push firewall et la bascule upstream :
+       une fois les interfaces sur ENT, le trafic XL qui arrive encore par
+       VRF XLC -> CLD ae1.3077 n'a plus de chemin propre (asymetrie via
+       2131/2130). Enchainer les steps SCP / NTT / Verizon immediatement
+       apres le push, tout le monde sur le bridge.
+
+  [R5] Zones (vsys separes = zones separees)
+       - Si 1343/3933 vont dans la zone DMZ d'ENT, elles partagent la zone
+         avec ae2.2075 (XLC Workspace POD) et ae2.2130.
+         Workspace <-> AS400/EPAS devient INTRAZONE.
+       - OK seulement si intrazone-default = deny sur vsys ENT (a tester).
+       - Les zones pilotent la selection des profils IPS : garder DMZ est
+         le plus simple SI intrazone deny confirme. Sinon zones dediees
+         (XLC-T3 / XLC-PIAAS) + reprise des profils/log-forwarding de DMZ.
+
+  [R6] Regles securite
+       - Mapping zones CLD -> ENT pour les regles clonees :
+           CLD Internal (3077, XL direct)   -> ENT Internal (3075)
+           CLD DMZ (2131, venant d'ENT)     -> ENT External (2216, Intranet)
+           CLD DMZ (1343/3933, serveurs)    -> ENT DMZ (ou zone dediee)
+       - XL arrive maintenant NATE en 10.38.34.225-248 (plus les IP XL
+         reelles) : il faut une regle Internal -> DMZ avec cette source,
+         sinon le flux XL ne matche rien.
+       - Les regles ENT existantes External -> DMZ (Intranet -> AS400 via
+         2130) continuent de matcher (zone destination toujours DMZ).
+
+  [R7] NAT ENT (SNAT 10.107.28.0/22 Intranet -> AS400/EPAS)
+       - Si la regle a "Destination Interface = ae2.2130" : elle ne matchera
+         plus. Passer a "any" (ou ajouter ae2.1343 / ae1.3933).
+       - Les voisins T3/PIAAS routent deja 10.107.28.0/22 vers .46/.49 : OK.
+       - Regles NAT eventuelles du DG CLD : a cloner aussi.
+
+  [R8] Flux inities par les serveurs vers XL (via ae1.3077) :
+       disparaissent avec le design. Verifier dans les logs (filtre en 3.1).
+
+  [R9] Sessions coupees au move d'interfaces (AS400 / EPAS / GEP) :
+       a annoncer aux app owners.
+
+-------------------------------------------------------------------------------
+2. PLAN D'ACTION
+-------------------------------------------------------------------------------
+Conventions : <DG-CLD>, <DG-ENT> = device-groups des vsys CLD/ENT dans Panorama
+              <vsys-ENT>, <vsys-CLD> = id vsys (ex. vsys44 / vsys43)
+              Tag de toutes les nouvelles regles : XLC-CLD-MERGE
+
+=== PHASE A : AVANT (J-1 / avant la fenetre, sans impact) ===================
+
+A1. Backups
+    Firewall (CLI) :
+      save config to pre-merge-xlc.xml
+    Panorama : Panorama > Setup > Operations
+      > "Save named Panorama configuration snapshot" -> pre-merge-xlc-panorama
+    Panorama : Panorama > Setup > Operations > "Export device state" du FW
+    Noter la version : Panorama > Config Audit (n° de version courante).
+
+A2. Releves de reference (CLI FW, a garder pour comparer apres)
+      show routing route virtual-router FR-XLC-ENT-PR
+      show routing route virtual-router FR-XLC-CLD-PR
+      show interface logical | match XLC
+      show arp ae2.1343
+      show arp ae1.3933
+      show arp ae2.1349
+
+A3. Checks de decision
+    a) Intrazone ENT (apres set system setting target-vsys <vsys-ENT>) :
+         test security-policy-match from DMZ to DMZ source 10.37.250.10 destination 10.107.60.10 protocol 6 destination-port 445
+       -> intrazone-default deny = on garde DMZ ; sinon zones dediees [R5]
+    b) Flux serveurs -> XL (Monitor > Traffic, vsys CLD, 30 jours) :
+         ( interface.dst eq ae1.3077 ) and ( ( interface.src eq ae2.1343 ) or ( interface.src eq ae1.3933 ) or ( interface.src eq ae2.1349 ) )
+    c) Utilisation ae2.1349 (Monitor > Traffic) :
+         ( interface.src eq ae2.1349 ) or ( interface.dst eq ae2.1349 )
+       -> decision R1
+    d) Regle NAT SNAT 10.107.28.0/22 dans <DG-ENT> : noter Destination
+       Interface [R7]
+
+A4. Pre-staging Panorama (commit Panorama seulement, PAS de push)
+    a) Objets : Objects > Addresses / Address Groups / Services, filtrer
+       sur <DG-CLD>. Pour chaque objet utilise par les regles CLD :
+       - selectionner > Move > "Move to other device group" -> Shared ou
+         DG parent commun (reste visible par CLD et ENT = rollback OK)
+       - si conflit de nom avec un objet ENT de valeur differente : renommer
+    b) Creer l'objet source XL NATe :
+         Objects > Addresses > Add
+           Name : XL-EUDC-NAT-AS400-EPAS
+           Type : IP Range  10.38.34.225-10.38.34.248
+           Location : <DG-ENT> (ou Shared)
+    c) Si zones dediees retenues : Network > Zones (Template SEDC-FWF-ENTITY,
+       Vsys <vsys-ENT>) > Add XLC-T3 / XLC-PIAAS, type Layer3, meme
+       Zone Protection / Log Setting que DMZ. Pas d'interface pour l'instant.
+    d) Clone des regles securite CLD -> ENT :
+         Policies > Security > Device Group <DG-CLD>
+         selectionner les regles > Clone
+           Destination : <DG-ENT>, Rule type : Pre Rulebase
+           Position : selon l'ordre ENT (avant les deny generaux)
+           cocher "Error out on first detected error"
+         Puis dans <DG-ENT> : adapter zones selon le mapping [R6],
+         ajouter tag XLC-CLD-MERGE, laisser les regles DISABLED.
+    e) Nouvelle regle XL entrant (DISABLED) dans <DG-ENT> :
+         Name   : XLC-MERGE-XL-to-AS400-EPAS-GEP
+         From   : Internal   Source : XL-EUDC-NAT-AS400-EPAS
+         To     : DMZ (ou XLC-T3 / XLC-PIAAS)
+         Dest   : 10.107.60.0/26, 10.39.216.0/24, 10.143.0.0/20,
+                  10.143.192.0/23, 10.205.16.0/20, 10.205.32.0/20
+         Appli/services : reprendre ceux des regles CLD XL existantes
+         Profils : meme groupe de profils que les regles DMZ ENT
+    f) NAT : Policies > NAT, <DG-CLD> > Clone des regles eventuelles vers
+       <DG-ENT> (disabled). Preparer la modif de la regle SNAT
+       10.107.28.0/22 [R7] sans la commiter si elle est en prod.
+    g) Commit > Commit to Panorama (pas de push). Verifier "Preview Changes".
+
+=== PHASE B : PENDANT (fenetre de change) ===================================
+
+B1. Bridge ouvert : AXA GO (FW + SCP/PS-RTR Ghalioun), XL/NTT, Verizon,
+    AS400 team / Rich Best, EPAS Jihane El Hamoudi, AXA XL network.
+
+B2. Firewall - modifs Panorama (UN SEUL push template + DG)
+    Template SEDC-FWF-ENTITY :
+    a) Network > Virtual Routers > FR-XLC-CLD-PR > Static Routes :
+       supprimer les 8 routes via ae2.1343 / ae1.3933 (liste 1.4)
+    b) Network > Interfaces > Ethernet > ae2.1343 > onglet Config :
+         Virtual System : <vsys-ENT>
+         Virtual Router : FR-XLC-ENT-PR
+         Security Zone  : DMZ (ou XLC-T3)
+       Comment : mettre a jour (ex. XLC_T3_FWENT_1343_L3OUT)
+    c) Idem ae1.3933 -> <vsys-ENT> / FR-XLC-ENT-PR / DMZ (ou XLC-PIAAS)
+    d) Network > Virtual Routers > FR-XLC-ENT-PR > Static Routes :
+       supprimer les 8 routes via 10.107.60.82, creer les 8 routes (1.4)
+       (Interface + Next Hop IP renseignes, metric 10)
+    e) Verifier Device > Virtual Systems > <vsys-ENT> > Interfaces :
+       ae2.1343 et ae1.3933 presentes ; absentes de <vsys-CLD>
+    Device-groups :
+    f) <DG-ENT> : enable des regles tag XLC-CLD-MERGE + regle XL entrant
+    g) <DG-ENT> : appliquer la modif NAT SNAT 10.107.28.0/22 si necessaire
+    h) Commit > Commit and Push
+         Push Scope : <DG-ENT>, <DG-CLD>, Template SEDC-FWF-ENTITY
+         (les deux peers HA)
+       Preview Changes + Validate avant push. Si erreur de validation :
+       corriger, ne pas forcer.
+
+B3. Checks firewall immediats (CLI)
+      show interface ae2.1343
+      show interface ae1.3933
+        -> vsys ENT, VR FR-XLC-ENT-PR, zone attendue, state up
+      show routing route virtual-router FR-XLC-ENT-PR
+        -> 8 routes via .41/.50, plus aucune via 10.107.60.82
+      test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.143.0.10
+      test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.107.60.10
+      test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.38.34.225
+        -> ae1.3075 / 172.18.250.18
+      ping source 10.38.44.46 host 10.38.44.41
+      ping source 10.227.53.49 host 10.227.53.50
+      show arp ae2.1343
+      show arp ae1.3933
+      (target-vsys <vsys-ENT>)
+      test security-policy-match from Internal to DMZ source 10.38.34.225 destination 10.107.60.10 protocol 6 destination-port 446
+      test nat-policy-match from External to DMZ source <IP intranet test> destination 10.107.60.10 protocol 6 destination-port 23
+      show counter global filter delta yes severity drop
+
+B4. Upstream (ordre corrige [R3])
+    1. SCP SE302/SE212-PS-SCP-11 (VRF XLC_AXA) : statiques vers 172.18.250.17
+       + redistribution BGP vers PS-RTR (runbook step 3)
+       SANS 10.224.240.0/20, 10.38.45.0/24, 209.201.128.0/17,
+       193.195.180.206/32 [R2]
+    2. PS-RTR : verif routes + annonce BGP vers NTT 172.18.250.5 / .1 (step 4)
+    3. XL NTT FWs : AXA_to_XLC_in + verif routage vers PS-RTR (step 6)
+    4. XL EU FWs : prefix-list LHR-EUDC-Local_Nets_PI-Out (10.38.34.x)
+       Verizon EUDC : PL_LHR-EUDC-Local_Nets_PI-IN
+       AMERDC XL External FWs : statiques vers VLAN1821 (SS-EXTERNAL)
+    5. Verizon : AJOUT FROM-AXAXL-FIREWALL (step 7)
+
+B5. Tests (steps 8-10) : AS400 Pre-Prod, EPAS, GEP apps + XL WLC
+    Pendant les tests, sur le FW :
+      show session all filter source 10.38.34.225
+      Monitor > Traffic : ( addr.src in 10.38.34.224/27 ) and ( action neq allow )
+
+B6. Seulement si tests OK : Verizon RETIRE FROM-AXAGO-AXAXLVRF-LAN (step 5)
+    (attention 10.107.60.0/22 vs ae2.1349 [R1])
+
+B7. Failover Clichy / Lognes (steps 11-15)
+
+B8. Go / No-Go : si KO non resolu en 30 min -> rollback (section 3)
+
+=== PHASE C : APRES (J+1 a J+15) ============================================
+
+C1. Surveillance J+1 : Monitor > Traffic sur ae2.1343 / ae1.3933,
+    denies et intrazone ; ACC sur <vsys-ENT>.
+C2. Desactiver les anciennes regles ENT devenues inutiles (vers 2130) apres
+    quelques jours sans hit (Policy Optimizer > rule usage).
+C3. Cleanup (change separe, apres periode de stabilisation) :
+    - Decision et traitement ae2.1349 [R1]
+    - Supprimer routes ENT restantes via 10.107.60.82
+    - Desactiver puis supprimer ae2.2130, ae2.2131, ae1.3077 (+ ae2.1349)
+    - Supprimer VR FR-XLC-CLD-PR, vsys CLD, zones CLD
+    - Panorama : supprimer regles/objets du <DG-CLD>, puis le DG
+      (retirer le vsys du DG avant), Commit and Push
+    - Equipe ACI : suppression L3Out 2130 / 2131
+    - Mise a jour schema Visio (SEDC POD Logical view) + doc
+
+-------------------------------------------------------------------------------
+3. ROLLBACK
+-------------------------------------------------------------------------------
+Declencheur : flux AS400/EPAS/GEP KO (Intranet ou XL) non resolu en 30 min,
+ou commit/push en erreur.
+
+R-1. Upstream en ordre inverse (avant le FW)
+     1. Verizon : re-ajouter FROM-AXAGO-AXAXLVRF-LAN (si deja retire)
+     2. Verizon : retirer FROM-AXAXL-FIREWALL
+     3. Verizon EUDC / XL EU FWs / AMERDC : retirer les ajouts 10.38.34.x
+     4. NTT : retirer les routes de AXA_to_XLC_in
+     5. SCP / PS-RTR : retirer statiques + annonces BGP
+
+R-2. Firewall via Panorama (methode recommandee)
+     Option A - retour arriere manuel (le plus sur, modifs ciblees) :
+       Template SEDC-FWF-ENTITY :
+         - VR ENT : supprimer les 8 routes via .41/.50,
+           recreer les 8 routes via 10.107.60.82 / ae2.2130
+         - ae2.1343 et ae1.3933 : Virtual System <vsys-CLD>,
+           Virtual Router FR-XLC-CLD-PR, zone DMZ (CLD)
+         - VR CLD : recreer les 8 routes via .41 / .50
+       <DG-ENT> : disable des regles tag XLC-CLD-MERGE, NAT remis a l'etat
+       initial
+       Commit and Push (DG-ENT, DG-CLD, template)
+     Option B - snapshot :
+       Panorama > Setup > Operations > Load named Panorama configuration
+       snapshot > pre-merge-xlc-panorama (ou Config Audit > version
+       pre-change > Load)
+       Commit to Panorama, puis Push DG + template.
+       ATTENTION : recharge tout Panorama -> s'assurer qu'aucune autre
+       equipe n'a commite entre-temps (Config Audit).
+
+R-3. Secours local si Panorama indisponible (CLI FW actif) :
+       load config from pre-merge-xlc.xml
+       commit
+     Puis resynchroniser Panorama (sinon le prochain push ecrase).
+     Le DG CLD n'ayant pas ete modifie, il est deja coherent.
+
+R-4. Verif post-rollback
+       show interface logical | match XLC   (= releve A2)
+       show routing route virtual-router FR-XLC-ENT-PR
+       show routing route virtual-router FR-XLC-CLD-PR
+       ping source 10.38.44.46 host 10.38.44.41
+       ping source 10.227.53.49 host 10.227.53.50
+     + tests AS400 / EPAS / GEP par les app owners.
+
+-------------------------------------------------------------------------------
+4. QUESTIONS OUVERTES AVANT LE CHANGE
+-------------------------------------------------------------------------------
+  Q1. ae2.1349 (iSeries PROD) : encore utilisee ? migree ? [R1]
+  Q2. Intrazone-default vsys ENT : deny ? -> zone DMZ ou zones dediees [R5]
+  Q3. NAT SNAT 10.107.28.0/22 : Destination Interface = ae2.2130 ? [R7]
+  Q4. Flux initiés par les serveurs vers XL via ae1.3077 ? [R8]
+  Q5. Noms exacts des DG CLD / ENT et des vsys dans Panorama.
+===============================================================================
