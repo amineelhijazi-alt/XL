@@ -17,7 +17,9 @@ Sub-commands
           a readable CSV with resolved IPs, and the raw XML.
 
 Config source (one of):
-  --panorama <host> [--insecure]  XML API, candidate config (key: env PAN_API_KEY or prompt)
+  --panorama <host> [--insecure] [--user <login>]
+                                  XML API, candidate config. Auth: --user (password asked,
+                                  hidden), else env PAN_API_KEY, else API key prompt
   --xml-file <file>               exported Panorama config
 
 Rule selection (zones / nat224): --tag <tag> and/or --uuid-file <file> (one rule
@@ -93,8 +95,25 @@ class Source:
                     sys.exit("ERROR: no <config> element in the XML file")
                 self.root = c
         else:
-            self.key = os.environ.get("PAN_API_KEY") or getpass.getpass("Panorama API key: ")
             self.ctx = ssl._create_unverified_context() if a.insecure else ssl.create_default_context()
+            if a.user:
+                self.key = self.keygen(a.user, getpass.getpass(f"Password for {a.user}: "))
+            else:
+                self.key = os.environ.get("PAN_API_KEY") or getpass.getpass("Panorama API key: ")
+
+    def keygen(self, user, pwd):
+        """login/password -> API key (POST: password never in the URL)"""
+        data = urllib.parse.urlencode({"type": "keygen", "user": user, "password": pwd}).encode()
+        try:
+            with urllib.request.urlopen(f"https://{self.a.panorama}/api/", data=data,
+                                        context=self.ctx, timeout=60) as resp:
+                r = ET.fromstring(resp.read())
+        except Exception as e:
+            sys.exit(f"ERROR keygen: {e}")
+        key = r.findtext("result/key")
+        if r.get("status") != "success" or not key:
+            sys.exit("ERROR keygen: login refused (" + "".join(r.itertext()).strip() + ")")
+        return key
 
     def get(self, rel):
         if self.a.xml_file:
@@ -504,6 +523,7 @@ def main():
         g = s.add_mutually_exclusive_group(required=True)
         g.add_argument("--panorama"); g.add_argument("--xml-file")
         s.add_argument("--insecure", action="store_true")
+        s.add_argument("--user", help="Panorama login: password is asked (hidden) and an API key generated")
         s.add_argument("--dg", required=True)
         s.add_argument("--out")
         s.add_argument("--parent-dg", action="append", default=[])
