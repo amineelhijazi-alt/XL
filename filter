@@ -14,3 +14,9 @@ FW TRAFFIC LOG FILTERS - Monitor > Traffic, vsys FR-XLC-CLD-PR, last 30 days
      -> the OTHER flows that will move to Intranet/GWAN
 ( ( interface.src eq ae1.3077 ) or ( interface.dst eq ae1.3077 ) ) and ( action eq allow ) and !( addr in 10.38.34.0/23 ) and !( addr in 10.38.40.0/22 ) and !( addr in 10.73.0.0/16 ) and !( addr in 10.76.0.0/16 ) and !( addr in 10.77.152.0/22 ) and !( addr in 10.107.3.0/24 ) and !( addr in 10.118.0.0/15 ) and !( addr in 10.224.0.0/13 ) and !( addr in 10.80.0.0/16 )
  
+
+
+
+ce filtre pas de resultat  : 
+
+( ( interface.src eq ae1.3077 ) or ( interface.dst eq ae1.3077 ) ) and ( action eq allow ) and !( addr in 10.38.34.0/23 ) and !( addr in 10.38.40.0/22 ) and !( addr in 10.73.0.0/16 ) and !( addr in 10.76.0.0/16 ) and !( addr in 10.77.152.0/22 ) and !( addr in 10.107.3.0/24 ) and !( addr in 10.118.0.0/15 ) and !( addr in 10.224.0.0/13 ) and !( addr in 10.80.0.0/16 ) and !( bytes_received eq 0 ) and (! addr.src in 10.245.48.104/24 ) and !( addr.src in 10.39.216.244 ) and !( addr.src in 10.39.216.246/24 )
