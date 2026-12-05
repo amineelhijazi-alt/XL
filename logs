@@ -1,7 +1,153 @@
- python3 gwan_tool.py --user aelhijazi --panorama panorama-se.mgmt.axa-tech.intraxa --target-panorama panorama-amer.mgmt.axa-tech.intraxa --dg FR-XLC-ENT-PR --tag GWAN-XL --target-tag GWAN-XL --target-dg AXA-XL-EXTERNAL --template AMDC-FWF-SHARED --vr AXA-XL-EXTERNAL --chg CHG1817626
-usage: gwan_tool.py [-h] [--panorama PANORAMA] [--dg DG] [--tag TAG] [--uuid-file UUID_FILE] [--auto] [--skip-disabled] [--target-panorama TARGET_PANORAMA]
-                    --target-dg TARGET_DG --template TEMPLATE --vr VR [--zone-for PREFIX=ZONE] [--scope SCOPE] [--chg CHG] [--name-prefix NAME_PREFIX]
-                    [--rulebase {pre-rulebase,post-rulebase}] [--user USER] [--target-user TARGET_USER] [--insecure] [--src-xml SRC_XML]
-                    [--dst-xml DST_XML]
-gwan_tool.py: error: unrecognized arguments: --target-tag GWAN-XL
-[lin_ops@dekow01a203683 XL_migraiton_CLD]$
+RUNBOOK | 5 DEC 2026 | ESTIMATED TIMES (GMT)							
+Phase	Step ID	Step description	Owner	Start	End	Status	Comment
+		Pre-Implementation  / Checks					
+Pre-Implementation	-	CLD FW rules are implemented in the XL NTT FW that included all AS400, EPAS and XL GEP - refer for details and script to CHG1819471	Amine EL HIJAZI  / NTT	08:00	08:15	Verify evidence	[S4] Confirm CHG1819471 approval and implementation evidence; do not assume complete.
+Pre-Implementation	-	Verify approved AS400 Pre-Prod / EPAS firewall and policy NAT scope (CHG1819452 / SOM CHG0929524). Pre-stage NAT disabled; enable only at the agreed cutover point.	Amine EL HIJAZI  / NTT	08:15	08:30	Approval reported	[S3/S4] CHG1819452 reported approved on 4 Dec; NTT on-call named. Confirm SOM processing and stage/activation state at the bridge.
+		Implementation Tasks					
+Implementation	1	Prepare and apply the approved CLD firewall policy on ENT.	AXA GO - Amine EL HIJAZI 	08:30	08:40	Planned	[S4/S7] Rules may be prepared in advance. Confirm final approved scope before applying.
+Implementation	2	Move interfaces from CLD FW to the ENT FW for VLAN1343/1349 (AS400) and VLAN3933 (GEP,EPAS)	AXA GO - Amine EL HIJAZI 	08:40	08:50	Planned	[S4] Retain existing interface addresses. Coordinate the routing work once interface move starts.
+Implementation	1	"Advertise from XL EU1 FWs the AS400/EPAS NAT IPs. Add the routes in the prefix-list LHR-EUDC-Local_Nets_Pl-Out
+"	AXA GO - Amine EL HIJAZI 	08:50	09:00	Planned	"10.38.34.225/32
+10.38.34.226/32
+10.38.34.227/32
+10.38.34.228/32
+10.38.34.229/32
+10.38.34.230/32
+10.38.34.231/32
+10.38.34.238/32
+10.38.34.239/32
+10.38.34.240/32
+10.38.34.241/32
+10.38.34.242/32
+10.38.34.243/32
+10.38.34.244/32
+10.38.34.245/32
+10.38.34.246/32
+10.38.34.247/32
+10.38.34.232/32
+10.38.34.233/32
+10.38.34.234/32
+10.38.34.235/32
+10.38.34.236/32
+10.38.34.237/32
+10.38.34.248/32"
+		On the verizon routers in EUDC1 add the AS400/EPAS NAT IPs. Add the routes in the prefix-list PL_LHR-EUDC-Local_Nets_Pl-IN	Verizon	08:50	09:05	Planned	"10.38.34.225/32
+10.38.34.226/32
+10.38.34.227/32
+10.38.34.228/32
+10.38.34.229/32
+10.38.34.230/32
+10.38.34.231/32
+10.38.34.238/32
+10.38.34.239/32
+10.38.34.240/32
+10.38.34.241/32
+10.38.34.242/32
+10.38.34.243/32
+10.38.34.244/32
+10.38.34.245/32
+10.38.34.246/32
+10.38.34.247/32
+10.38.34.232/32
+10.38.34.233/32
+10.38.34.234/32
+10.38.34.235/32
+10.38.34.236/32
+10.38.34.237/32
+10.38.34.248/32"
+Implementation	2	On the AMERDC XL External FWs, add static routes towards VLAN1821 (SS-EXTERNAL) for all the ranges AS400/EPAS/GEP	AXA GO - Amine EL HIJAZI 	09:00	09:10	Planned	"10.107.60.0/26
+10.107.60.192/26
+10.143.0.0/20
+10.143.192.0/23
+10.143.0.0/20
+10.205.16.0/20
+10.205.32.0/20
+10.39.216.0/24"
+Implementation	3	"On router SE302-PS-SCP-11 / SE212-PS-SCP-11 ( VRF XLC_AXA) add the static routes towards the ENT FW (172.18.250.17) for AS400,  EPAS and GEP networks.
+
+Advertise these static routes via BGP to SE302-PS-RTR-11 / SE212-PS-RTR-11 "	AXA GO - Amine GHALIOUN	08:45	08:55	Planned	"10.107.60.0/26
+10.107.60.192/26
+10.143.0.0/20
+10.143.192.0/23
+10.143.0.0/20
+10.205.16.0/20
+10.205.32.0/20
+10.39.216.0/24
+10.224.240.0/20? (no traffic seen)
+10.38.45.0/24? (no traffic seen)
+209.201.128.0/17? (no traffic seen)
+193.195.180.206/32? (no traffic seen)"
+Implementation	4	"In SE302-PS-RTR-11 / SE212-PS-RTR-11 ( VRF XLC_AXA)  check if it has routing for AS400,  EPAS, GEP networks towards SE302-PS-SCP-11 / SE212-PS-SCP-11
+
+Advertise these routes via BGP towards the XL NTT FWs (172.18.250.5 / 172.18.250.1)"	AXA GO - Amine GHALIOUN	08:55	09:05	Planned	
+Implementation	5	"On the Verizon routers (Clichy and Lognes) remove the entries of the networks on the prefix-list FROM-AXAGO-AXAXLVRF-LAN 
+"	Verizon	09:05	09:10	Planned	"ip prefix-list FROM-AXAGO-AXAXLVRF-LAN seq 80 permit 10.107.60.0/22
+ip prefix-list FROM-AXAGO-AXAXLVRF-LAN seq 100 permit 10.143.0.0/20
+ip prefix-list FROM-AXAGO-AXAXLVRF-LAN seq 110 permit 10.205.16.0/20
+ip prefix-list FROM-AXAGO-AXAXLVRF-LAN seq 120 permit 10.205.32.0/20
+ip prefix-list FROM-AXAGO-AXAXLVRF-LAN seq 70 permit 10.39.216.0/24"
+Implementation	6	"On the XL NTT FWs add the routes on the prefix-list AXA_to_XLC_in
+
+
+On the XL NTT FWs check if it has routing for AS400,  EPAS and GEP networks towards SE302-PS-RTR-11 / SE212-PS-RTR-11
+"	XL / NTT	09:10	09:20	Planned	"10.107.60.0/26
+10.107.60.192/26
+10.143.0.0/20
+10.143.192.0/23
+10.143.0.0/20
+10.205.16.0/20
+10.205.32.0/20
+10.39.216.0/24"
+Implementation	7	"On the Verizon routers add the routes on the prefix-list FROM-AXAXL-FIREWALL 
+
+On the Verizon routers check if it has routing for AS400,  EPAS and GEP networks towards XL NTT FWs"	Verizon	09:20	09:30	Planned	"10.107.60.0/26
+10.107.60.192/26
+10.143.0.0/20
+10.143.192.0/23
+10.143.0.0/20
+10.205.16.0/20
+10.205.32.0/20
+10.39.216.0/24"
+Implementation	7	On AMERDC ACI DOMESTIC_VRF add static routes towards AXA-XL-EXTERNAL Firewall (next-hop 10.72.231.46)	AXA GO - Amine GHALIOUN	09:10	09:20	Planned	"10.107.60.0/26
+10.107.60.192/26
+10.143.0.0/20
+10.143.192.0/23
+10.143.0.0/20
+10.205.16.0/20
+10.205.32.0/20
+10.39.216.0/24"
+Implementation	8	After NAT activation, update AS400 pre-prod/mainframe host-file references; retain restorable baseline.	Rich Best			Planned	
+Implementation	8	After NAT activation, update EPAS destinations IPs towards EUDC 10.224.X.X	 Jihane EL HAMOUDI			Planned	
+		Testing					
+Testing	9	"Change host file to map the names to the new NAT IP addresses
+
+Test AS400 Pre-Prod
+
+AMERDC VPN User to test connectivity to AS400"	AS400 Team / App Testers / Rich Best /  Sukesh Poojari	09:45	10:45	Planned	
+Testing	10	Test EPAS	App Testers / Jihane EL HAMOUDI	09:45	10:45	Planned	
+Testing	11	Test GEP apps and XL WLC	AXA XL Network team / app testers	09:45	10:45	Planned	
+		Failover Testing					
+Failover Testing	12	"On the Verizon routers in Clichy remove the routes on the prefix-list FROM-AXAXL-FIREWALL 
+
+Clichy Verizon routers should not have any of these routes.
+
+Check routing in Lognes. Traffic should go via Lognes "	Verizon	10:45	10:55	Conditional	"10.107.60.0/26
+10.107.60.192/26
+10.143.0.0/20
+10.143.192.0/23
+10.143.0.0/20
+10.205.16.0/20
+10.205.32.0/20
+10.39.216.0/24"
+Failover Testing	13	Test AS400 Pre-Prod	AS400 Team / App Testers / Rich Best	10:55	11:15	Conditional	
+Failover Testing	14	Test EPAS	App Testers / Jihane EL HAMOUDI	10:55	11:15	Conditional	
+Failover Testing	15	Test GEP apps	AXA XL Network team / app testers	10:55	11:15	Conditional	
+Failover Testing	16	"After testing, add again On the Verizon routers in Clichy the routes on the prefix-list FROM-AXAXL-FIREWALL 
+
+Check routing via Clichy
+
+Basic testing for AS400, EPAS and GEP"	Verizon / AXA XL Network team / app testers	11:15	11:30	Conditional	
+							
+							
+							
+							
