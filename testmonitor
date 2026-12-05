@@ -1,0 +1,55 @@
+################ CHG1817626 - notes bridge + filtres de monitoring (5 dec 2026) ################
+ 
+=== POINTS A SIGNALER SUR LE BRIDGE ===
+1. 10.119.0.0/19 (VPN AMERDC) absent du runbook : route statique ajoutee sur ENT -> Intranet (ae1.2216 / 10.247.7.146).
+   Chemin : VPN AMERDC -> ACI DOMESTIC_VRF (etape 7) -> AXA-XL-External -> ae1.1821 SS-EXTERNAL -> Intranet/GWAN -> ENT.
+   L'Intranet/GWAN doit annoncer 10.119.0.0/19 vers SEDC, et le retour doit suivre le meme chemin (sinon asymetrie sur ENT).
+2. 10.38.45.0/24 (T3) absent de l'etape 2 AMER (routes AXA-XL-External) ; present en etape 3 SCP "no traffic seen". A confirmer.
+3. Runbook : 10.143.0.0/20 en double dans les listes (etapes 2,3,6,7) - sans impact.
+4. 10.244.48.x / 10.214.201.1 (overlap XL) : NAT a faire apres la migration. 10.245.48.104/.219 -> AS400 aussi (points ouverts).
+5. AMER AXA-XL-External : 4 regles GWAN en intrazone Internal->Internal (1ca85daf, 2d251e55, db8115b7, 16d5df0c) ; 117 services + 1 service-group copies depuis SE.
+6. 10.224.52.25 : une session SSH vue dans les logs, a verifier apres le change.
+ 
+=== FILTRES DE MONITORING ===
+--- ENT (SEDC1-FWF-ENTITY, vsys FR-XLC-ENT-PR) ---
+M1. Trafic serveurs qui passe maintenant par External (Intranet / GWAN / 10.119) - doit apparaitre, action allow :
+( zone.src eq External or zone.dst eq External ) and ( ( addr in 10.107.60.0/26 ) or ( addr in 10.107.60.192/26 ) or ( addr in 10.143.0.0/20 ) or ( addr in 10.143.192.0/23 ) or ( addr in 10.205.16.0/20 ) or ( addr in 10.205.32.0/20 ) or ( addr in 10.39.216.0/24 ) or ( addr in 10.38.45.0/24 ) )
+ 
+M2. Refus vers/depuis les serveurs apres le change - doit rester vide (sinon regle/zone manquante) :
+( ( addr in 10.107.60.0/26 ) or ( addr in 10.107.60.192/26 ) or ( addr in 10.143.0.0/20 ) or ( addr in 10.143.192.0/23 ) or ( addr in 10.205.16.0/20 ) or ( addr in 10.205.32.0/20 ) or ( addr in 10.39.216.0/24 ) or ( addr in 10.38.45.0/24 ) ) and ( action neq allow )
+ 
+M3. VPN AMERDC 10.119 -> serveurs : doit arriver de zone External (pas Internal) :
+( addr.src in 10.119.0.0/19 ) and ( ( addr.dst in 10.107.60.0/26 ) or ( addr.dst in 10.107.60.192/26 ) or ( addr.dst in 10.143.0.0/20 ) or ( addr.dst in 10.143.192.0/23 ) or ( addr.dst in 10.205.16.0/20 ) or ( addr.dst in 10.205.32.0/20 ) or ( addr.dst in 10.39.216.0/24 ) or ( addr.dst in 10.38.45.0/24 ) )
+   -> si zone.src = Internal : le retour/aller passe encore par XLC_AXA = routage asymetrique, a escalader.
+ 
+M4. GWAN AMERDC 10.80 : allow attendu, pas de deny :
+( addr in 10.80.0.0/16 ) and ( ( addr in 10.107.60.0/26 ) or ( addr in 10.107.60.192/26 ) or ( addr in 10.143.0.0/20 ) or ( addr in 10.143.192.0/23 ) or ( addr in 10.205.16.0/20 ) or ( addr in 10.205.32.0/20 ) or ( addr in 10.39.216.0/24 ) or ( addr in 10.38.45.0/24 ) )
+ 
+M5. Sessions cassees (asymetrie / pas de retour) sur les serveurs - doit rester vide :
+( ( addr in 10.107.60.0/26 ) or ( addr in 10.107.60.192/26 ) or ( addr in 10.143.0.0/20 ) or ( addr in 10.143.192.0/23 ) or ( addr in 10.205.16.0/20 ) or ( addr in 10.205.32.0/20 ) or ( addr in 10.39.216.0/24 ) or ( addr in 10.38.45.0/24 ) ) and ( app eq incomplete or session_end_reason eq aged-out )
+   + ajouter ta condition "bytes received = 0" (meme champ que ton filtre F3).
+ 
+M6. Plus rien ne doit passer par l'ancien chemin CLD (ae2.2131 / VRF XLC 3077) pour les serveurs :
+( ( addr in 10.107.60.0/26 ) or ( addr in 10.107.60.192/26 ) or ( addr in 10.143.0.0/20 ) or ( addr in 10.143.192.0/23 ) or ( addr in 10.205.16.0/20 ) or ( addr in 10.205.32.0/20 ) or ( addr in 10.39.216.0/24 ) or ( addr in 10.38.45.0/24 ) ) and ( interface.src eq ae2.2131 or interface.dst eq ae2.2131 or interface.src eq ae1.3077 or interface.dst eq ae1.3077 )
+ 
+--- XL-EU1 (NAT 10.224 -> 10.38.34.225-248) ---
+M7. AXA -> IP NAT (DNAT) : allow attendu :
+( addr.dst in 10.38.34.224/27 )
+M8. XL 10.224 sortant nate (SNAT) :
+( addr.src in 10.224.0.0/13 ) and ( natsrc in 10.38.34.224/27 )
+M9. 10.224 vers les serveurs AXA SANS nat (ne doit plus arriver) :
+( addr.src in 10.224.0.0/13 ) and ( ( addr.dst in 10.107.60.0/26 ) or ( addr.dst in 10.107.60.192/26 ) or ( addr.dst in 10.143.0.0/20 ) or ( addr.dst in 10.143.192.0/23 ) or ( addr.dst in 10.205.16.0/20 ) or ( addr.dst in 10.205.32.0/20 ) or ( addr.dst in 10.39.216.0/24 ) or ( addr.dst in 10.38.45.0/24 ) )
+ 
+--- AMER AXA-XL-External (regles GWAN) ---
+M10. Flux GWAN/VPN vers les serveurs via ae1.1821 : allow attendu :
+( interface.src eq ae1.1821 or interface.dst eq ae1.1821 ) and ( ( addr in 10.107.60.0/26 ) or ( addr in 10.107.60.192/26 ) or ( addr in 10.143.0.0/20 ) or ( addr in 10.143.192.0/23 ) or ( addr in 10.205.16.0/20 ) or ( addr in 10.205.32.0/20 ) or ( addr in 10.39.216.0/24 ) or ( addr in 10.38.45.0/24 ) )
+M11. Refus serveurs sur AMER - doit rester vide :
+( ( addr in 10.107.60.0/26 ) or ( addr in 10.107.60.192/26 ) or ( addr in 10.143.0.0/20 ) or ( addr in 10.143.192.0/23 ) or ( addr in 10.205.16.0/20 ) or ( addr in 10.205.32.0/20 ) or ( addr in 10.39.216.0/24 ) or ( addr in 10.38.45.0/24 ) ) and ( action neq allow )
+ 
+--- CLI de confirmation (sur les firewalls) ---
+ENT  : test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.119.0.10      -> ae1.2216
+ENT  : test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.107.60.10     -> ae2.1343
+EU1  : show advanced-routing route logical-router XL-EU1 destination 10.38.34.225/32
+EU1  : show session all filter destination 10.38.34.225
+AMER : test routing fib-lookup virtual-router AXA-XL-External ip 10.107.60.10   -> ae1.1821
+ 
