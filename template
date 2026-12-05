@@ -107,3 +107,29 @@ commit partial admin aelhijazi description "XLC merge ROLLBACK routes"
 # Emergency (Panorama down), FW configure:
 load config from pre-merge-xlc.xml
 commit
+
+
+
+
+
+
+
+
+--------
+
+# CHG1817626 - 10.119.0.0/19 via Intranet -> GWAN (ENT, template new-SEDC-FWF-ENTITY)
+# More specific than 10.118.0.0/15 -> XLC_AXA, so it wins. Configure mode on Panorama SE.
+ 
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-GWAN-10.119.0.0-19 destination 10.119.0.0/19
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-GWAN-10.119.0.0-19 interface ae1.2216
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-GWAN-10.119.0.0-19 nexthop ip-address 10.247.7.146
+ 
+# check before commit
+show template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-GWAN-10.119.0.0-19
+ 
+# after push (firewall CLI) - expected: ae1.2216 / 10.247.7.146
+test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.119.0.10
+ 
+# rollback
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-GWAN-10.119.0.0-19
+ 
