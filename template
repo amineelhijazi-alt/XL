@@ -132,4 +132,46 @@ test routing fib-lookup virtual-router FR-XLC-ENT-PR ip 10.119.0.10
  
 # rollback
 delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-GWAN-10.119.0.0-19
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+---------------------------
+
+
+# CHG1817626 - step 2: AMERDC AXA-XL-External -> VLAN1821 SS-EXTERNAL (ae1.1821 / 10.72.231.17)
+set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-AS400-10.107.60.0-26 destination 10.107.60.0/26 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-AS400-10.107.60.192-26 destination 10.107.60.192/26 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.143.0.0-20 destination 10.143.0.0/20 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.143.192.0-23 destination 10.143.192.0/23 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.205.16.0-20 destination 10.205.16.0/20 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.205.32.0-20 destination 10.205.32.0/20 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-GEP-10.39.216.0-24 destination 10.39.216.0/24 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+ 
+# optional (T3, no traffic seen) - only if decided on the bridge:
+# set template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-T3-10.38.45.0-24 destination 10.38.45.0/24 interface ae1.1821 nexthop ip-address 10.72.231.17 metric 10
+ 
+# rollback
+delete template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-AS400-10.107.60.0-26
+delete template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-AS400-10.107.60.192-26
+delete template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.143.0.0-20
+delete template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.143.192.0-23
+delete template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.205.16.0-20
+delete template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-PIAAS-10.205.32.0-20
+delete template AMDC-FWF-SHARED config network virtual-router AXA-XL-External routing-table ip static-route XLC-GEP-10.39.216.0-24
+ 
  
