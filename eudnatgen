@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""
+eu1_dnat_gen.py - CHG1817626: explicit DNAT rules (AXA -> XL) built from the bi-directional
+NAT file already pasted (eu1_nat_XL-EU1.txt). Reuses EXACTLY the same objects:
+  destination          = NAT IP object       (the rule's translated-address)
+  translated-address   = real XL host object (the rule's source)
+  source               = AXA-XLC-SERVERS
+Zones: from Internal_3848 to Internal_3826 (pre-NAT destination zone = route of the NAT IP).
+Prints commands only. Output: eu1_dnat_XL-EU1.txt
+
+Run:  python3 eu1_dnat_gen.py                 (reads eu1_nat_XL-EU1.txt in this folder)
+      python3 eu1_dnat_gen.py --in other.txt --dg XL-EU1
+"""
+import argparse, re
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("--in", dest="inp", default="eu1_nat_XL-EU1.txt")
+p.add_argument("--dg", default="XL-EU1")
+p.add_argument("--zone-from", default="Internal_3848")
+p.add_argument("--zone-to", default="Internal_3826")
+p.add_argument("--src", default="AXA-XLC-SERVERS")
+p.add_argument("--tag", default="NAT-CLD-MIG")
+p.add_argument("--chg", default="CHG1817626")
+g = p.parse_args()
+
+rules = {}
+rx = re.compile(r'^set device-group \S+ pre-rulebase nat rules "?(XLC-NAT-[0-9.]+)"? (.*)$')
+for line in open(g.inp, encoding="utf-8"):
+    m = rx.match(line.strip())
+    if not m:
+        continue
+    name, rest = m.groups()
+    r = rules.setdefault(name, {})
+    ms = re.match(r'source "?([^"]+?)"?$', rest)
+    mt = re.match(r'source-translation static-ip translated-address "?([^"]+?)"?$', rest)
+    if ms:
+        r["host"] = ms.group(1)
+    if mt:
+        r["nat"] = mt.group(1)
+
+out, rb, names = [], [], []
+desc = f"Frequency unknown - {g.chg} - Requester Zahid XLC"
+for name, r in rules.items():
+    if "host" not in r or "nat" not in r:
+        out.append(f"# WARNING {name}: source or translated-address not found in {g.inp} - skipped")
+        continue
+    real = name.replace("XLC-NAT-", "")
+    n = f"XLC-DNAT-{real}"
+    names.append(n)
+    b = f'set device-group {g.dg} pre-rulebase nat rules "{n}"'
+    out += [f"{b} nat-type ipv4", f"{b} from {g.zone_from}", f"{b} to {g.zone_to}",
+            f'{b} source "{g.src}"', f'{b} destination "{r["nat"]}"', f"{b} service any",
+            f'{b} destination-translation translated-address "{r["host"]}"',
+            f'{b} tag "{g.tag}"', f'{b} description "{desc} - DNAT {r["nat"]} to {r["host"]}"']
+    rb.append(f'delete device-group {g.dg} pre-rulebase nat rules "{n}"')
+out.append("# ---- move to the top")
+out += [f'move device-group {g.dg} pre-rulebase nat rules "{n}" top' for n in reversed(names)]
+fn = f"eu1_dnat_{g.dg}.txt"
+open(fn, "w", encoding="utf-8").write("\n".join(out) + "\n")
+open(f"eu1_dnat_{g.dg}_rollback.txt", "w", encoding="utf-8").write("\n".join(rb) + "\n")
+print(f"# {len(names)} DNAT rules from {g.inp} -> {fn} (+ _rollback.txt)")
+for line in out:
+    if line.startswith("# WARNING"):
+        print(line)
