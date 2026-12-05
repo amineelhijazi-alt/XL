@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""
+gwan_extract.py - GWAN rules (ENT-PR DMZ servers <-> AMERDC 10.80.0.0/16) ready to
+paste on the firewalls of the Intranet/GWAN path. READ-ONLY on Panorama.
+
+Fixed scope (after the merge, ENT routing):
+  - GWAN side : 10.80.0.0/16 (AMERDC) -> leaves ENT via the Intranet default.
+                (10.119.0.0/19 is NOT GWAN: ENT sends it to XLC_AXA via 10.118.0.0/15)
+  - ENT side  : DMZ servers behind ENT (AS400 10.107.60.0/26, T3 10.38.45.0/24,
+                EPAS/GEP 10.39.216.0/24, PIAAS 10.143.x / 10.205.16-32, iSeries
+                10.107.60.192/26) -> return traffic comes back to ENT.
+
+Output (extract_gwan/): set_commands.txt, rules.csv, raw.xml
+In set_commands.txt, if not given on the command line, these tokens stay to be
+replaced per target firewall: TARGET_DG, ZONE_ENT_SIDE, ZONE_GWAN_SIDE, CHG_NUMBER
+
+Run (needs xlc_merge_tools.py in the same folder):
+  python3 gwan_extract.py
+  python3 gwan_extract.py --target-dg AM-SS-EXTERNAL --chg CHG1234567 --ent-zone Outside --gwan-zone Inside
+"""
+import argparse, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xlc_merge_tools as t
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("--panorama", default="panorama-se.mgmt.axa-tech.intraxa")
+p.add_argument("--user", default="aelhijazi")
+p.add_argument("--dg", default="FR-XLC-ENT-PR")
+p.add_argument("--tag", default="GWAN-XL", help="tag of the GWAN rules in the DG")
+p.add_argument("--uuid-file", help="optional: rule names/UUIDs instead of the tag")
+p.add_argument("--target-dg", default="TARGET_DG")
+p.add_argument("--chg", default="CHG_NUMBER")
+p.add_argument("--ent-zone", nargs="+", default=["ZONE_ENT_SIDE"])
+p.add_argument("--gwan-zone", nargs="+", default=["ZONE_GWAN_SIDE"])
+p.add_argument("--out-dir", default="extract_gwan")
+p.add_argument("--secure", action="store_true", help="verify Panorama TLS certificate")
+g = p.parse_args()
+
+a = argparse.Namespace(
+    panorama=g.panorama, xml_file=None, insecure=not g.secure, user=g.user, dg=g.dg, out=None,
+    parent_dg=[], debug=False, tag=None if g.uuid_file else g.tag, uuid_file=g.uuid_file, all=False,
+    out_dir=g.out_dir, target_dg=g.target_dg, with_nat=False, chg=g.chg,
+    ent_zone=g.ent_zone, other_zone=g.gwan_zone, scope=["10.80.0.0/16"],
+    name_prefix=None, tag_add=None)
+src = t.Source(a)
+a.parent_dg = t.auto_parents(src, a.dg)
+print(f"# DG {a.dg} (parents: {' > '.join(a.parent_dg) or 'none'}), GWAN scope 10.80.0.0/16")
+t.cmd_extract(a, src)
+t.warn_missing(a)
