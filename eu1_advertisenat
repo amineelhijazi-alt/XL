@@ -1,0 +1,194 @@
+# =============================================================================
+# XL-EU1 - ANNONCE DES IP NAT 10.38.34.225-248  -  CHG1817626
+# Meme methode que l'existant (10.38.34.214-217) : BGP advertise-network /32
+# (Always Advertise, pas besoin de route dans la RIB) + prefix-list seq 630-860
+# Panorama AMER, mode configure
+# NOM DE LA PREFIX-LIST : LHR-EUDC-Local_Nets_PI-Out -> verifier avec Tab (PI = P + i majuscule)
+#   sur la 1ere ligne avant de coller le reste
+# =============================================================================
+
+# ---- 1. BGP advertise-network (24 x /32)
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.225/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.225/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.225/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.226/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.226/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.226/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.227/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.227/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.227/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.228/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.228/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.228/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.229/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.229/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.229/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.230/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.230/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.230/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.231/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.231/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.231/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.232/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.232/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.232/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.233/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.233/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.233/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.234/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.234/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.234/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.235/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.235/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.235/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.236/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.236/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.236/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.237/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.237/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.237/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.238/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.238/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.238/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.239/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.239/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.239/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.240/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.240/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.240/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.241/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.241/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.241/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.242/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.242/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.242/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.243/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.243/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.243/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.244/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.244/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.244/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.245/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.245/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.245/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.246/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.246/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.246/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.247/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.247/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.247/32 backdoor no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.248/32 unicast yes
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.248/32 multicast no
+set template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.248/32 backdoor no
+
+# ---- 2. Prefix-list LHR-EUDC-Local_Nets_PI-Out (24 x /32, seq 630 -> 860)
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 630 prefix entry network 10.38.34.225/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 630 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 640 prefix entry network 10.38.34.226/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 640 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 650 prefix entry network 10.38.34.227/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 650 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 660 prefix entry network 10.38.34.228/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 660 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 670 prefix entry network 10.38.34.229/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 670 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 680 prefix entry network 10.38.34.230/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 680 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 690 prefix entry network 10.38.34.231/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 690 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 700 prefix entry network 10.38.34.232/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 700 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 710 prefix entry network 10.38.34.233/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 710 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 720 prefix entry network 10.38.34.234/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 720 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 730 prefix entry network 10.38.34.235/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 730 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 740 prefix entry network 10.38.34.236/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 740 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 750 prefix entry network 10.38.34.237/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 750 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 760 prefix entry network 10.38.34.238/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 760 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 770 prefix entry network 10.38.34.239/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 770 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 780 prefix entry network 10.38.34.240/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 780 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 790 prefix entry network 10.38.34.241/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 790 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 800 prefix entry network 10.38.34.242/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 800 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 810 prefix entry network 10.38.34.243/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 810 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 820 prefix entry network 10.38.34.244/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 820 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 830 prefix entry network 10.38.34.245/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 830 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 840 prefix entry network 10.38.34.246/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 840 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 850 prefix entry network 10.38.34.247/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 850 action permit
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 860 prefix entry network 10.38.34.248/32
+set template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 860 action permit
+
+# ---- 3. Verif candidate avant commit
+show template XL-EU1-FW config network | match "10.38.34.2[2-4]"
+#   -> 3 lignes bgp + 1 ligne prefix-list par IP (.225 a .248)
+
+# ---- 4. Commit + push : commit partial admin aelhijazi, puis Push template XL-EU1-FW (Preview + Validate)
+
+# ---- 5. Verif apres push (CLI XL-EU1) : annonce vers le peer SD-WAN
+show advanced-routing bgp peer status logical-router XL-EU1
+#   -> noter le nom du peer cEdge/SD-WAN, puis :
+# show advanced-routing bgp rib-out-detail logical-router XL-EU1 peer-name <PEER_SDWAN> | match "10.38.34"
+#   -> 10.38.34.225/32 ... .248/32 annonces
+
+# ---- ROLLBACK
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.225/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.226/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.227/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.228/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.229/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.230/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.231/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.232/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.233/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.234/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.235/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.236/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.237/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.238/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.239/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.240/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.241/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.242/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.243/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.244/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.245/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.246/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.247/32
+delete template XL-EU1-FW config network logical-router XL-EU1 vrf default bgp advertise-network ipv4 network 10.38.34.248/32
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 630
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 640
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 650
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 660
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 670
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 680
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 690
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 700
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 710
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 720
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 730
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 740
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 750
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 760
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 770
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 780
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 790
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 800
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 810
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 820
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 830
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 840
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 850
+delete template XL-EU1-FW config network routing-profile filters prefix-list LHR-EUDC-Local_Nets_PI-Out type ipv4 ipv4-entry 860
