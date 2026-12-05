@@ -1,0 +1,18 @@
+$ python3 xlc_merge_tools.py extract --panorama panorama-se.mgmt.axa-tech.intraxa --insecure --dg FR-XLC-ENT-PR --uuid-file gwan_uuids.txt --out-dir extract_gwan --user aelhijazi
+Password for aelhijazi:
+# parent DGs detected: FR > SE > AXA-Global
+# 0 rules, 0 tag, 0 address, 0 address-group, 0 service, 0 service-group, 0 application-group
+# written: extract_gwan/set_commands.txt, rules.csv, raw.xml
+# WARNING: UUID 0c10516e-bf7c-4ecb-aafb-e4204105b49b not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID 16d5df0c-6db6-4845-a91f-dcf8688291d4 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID 1ca85daf-21c4-4093-b4ff-677180796a81 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID 2d251e55-b0a6-4627-ae14-33b04e9854c1 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID 4ca349a8-d41d-40ac-9da2-0faac3eedcf1 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID 5e375474-5751-4fdc-bd65-07a6e43ebc97 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID 61c6df34-2bc6-4c8c-91a0-ad41020a5884 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID 88ea66de-9dec-45f0-b2ac-8f66e30ca5d8 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID b7694d14-4497-479c-9d59-bffb07c1ad2f not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID bfc8ae01-b6e7-4ef2-86fc-3fc95c570220 not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID da423905-d14d-48fc-aafa-d4e6163b2a2a not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID db8115b7-c0ce-40bf-82c1-5bbda81dc0de not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
+# WARNING: UUID ddb31a3d-0cb4-47dc-9d99-24b5bf5035fd not found in FR-XLC-ENT-PR (other DG, typo, or OCR error?)
