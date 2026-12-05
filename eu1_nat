@@ -12,7 +12,7 @@ the set commands. Needs xlc_merge_tools.py in the same folder.
 
 Run:
   python3 eu1_nat_gen.py --panorama panorama-amer.mgmt.axa-tech.intraxa --user aelhijazi --dg <DG_EU1>
-Options: --chg CHG1817626  --zone-from Internal_3826  --zone-to Internal_3848
+Options: --tag <tag> (default = CHG number)  --chg CHG1817626  --zone-from Internal_3826  --zone-to Internal_3848
          --nat-map extra_nat.txt (extra hosts)  --exclude 10.224.56.66,...  --insecure (default on)
 Output: eu1_nat_<DG>.txt
 """
@@ -30,6 +30,7 @@ p.add_argument("--chg", default="CHG1817626"); p.add_argument("--requester", def
 p.add_argument("--zone-from", default="Internal_3826"); p.add_argument("--zone-to", default="Internal_3848")
 p.add_argument("--nat-map"); p.add_argument("--exclude", default="")
 p.add_argument("--secure", action="store_true")
+p.add_argument("--tag", help="tag added to every NAT rule (default: the CHG number)")
 g = p.parse_args()
 
 desc = re.sub(r"[^A-Za-z0-9 ._-]", " ", f"Frequency unknown - {g.chg} - Requester {g.requester}")
@@ -104,6 +105,18 @@ for real, nat in sorted(mapping.items(), key=lambda kv: ipaddress.ip_address(kv[
     no = obj(nat + "/32", f"XLC-NAT-{nat}", f" - NAT of {real}")
     rules.append((real, nat, ho, no))
 
+tag = g.tag or g.chg
+known_tags = set()
+for sc in ["shared"] + [t.dg_path(x) for x in parents] + [t.dg_path(g.dg)]:
+    n = src.get(f"{sc}/tag")
+    if n is not None:
+        known_tags |= {e.get("name") for e in n.findall("entry")}
+if tag in known_tags:
+    report.append(f"REUSE   tag {tag}")
+else:
+    cmds.append(f"set device-group {g.dg} tag {t.q(tag)} color color5")
+    cmds.append(f'set device-group {g.dg} tag {t.q(tag)} comments "{desc}"')
+    report.append(f"CREATE  tag {tag}")
 cmds.append(f"# ---- {len(rules)} NAT rules : static bidirectional, from {g.zone_from} to {g.zone_to}")
 for real, nat, ho, no in rules:
     b = f"set device-group {g.dg} pre-rulebase nat rules XLC-NAT-{real}"
@@ -111,6 +124,7 @@ for real, nat, ho, no in rules:
              f"{b} source {t.q(ho)}", f"{b} destination {grp}", f"{b} service any",
              f"{b} source-translation static-ip translated-address {t.q(no)}",
              f"{b} source-translation static-ip bi-directional yes",
+             f"{b} tag {t.q(tag)}",
              f'{b} description "{desc} - {real} to {nat}"']
 cmds.append("# ---- if a broader NAT rule (PAT) above matches the same traffic, move them to the top:")
 for real, nat, ho, no in reversed(rules):
