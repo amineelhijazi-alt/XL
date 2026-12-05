@@ -1,274 +1,842 @@
-===============================================================================
- MERGE FR-XLC-CLD-PR -> FR-XLC-ENT-PR  (SEDC1-FWF-ENTITY, Panorama-managed)
- ACTION PLAN v2 - detailed plan, rollback, command-only plan at the end
-===============================================================================
+#!/usr/bin/env python3
+"""
+xlc_merge_tools.py - XLC CLD -> ENT merge helpers (Panorama)
+READ-ONLY: never changes the config. Every sub-command only PRINTS the Panorama
+CLI commands to paste (configure mode) + writes them to a .txt file.
 
-WHAT CHANGED vs v1 (review findings)
-  [1] Template changes (interface move + routes) are NO LONGER committed to
-      Panorama in advance: if another admin pushes the template before the
-      window, the cutover would happen without you. Only DG changes are
-      pre-staged; template changes are done + pushed in the window.
-  [2] Use "commit partial admin <you>" on Panorama so you never commit other
-      admins' pending changes.
-  [3] New pre-check: NAT rules (CLD and merged ones) referencing interfaces
-      (ae2.1343, ae1.3933, ae2.2131, ae1.3077) -> push fails if an interface
-      is referenced in a vsys it no longer belongs to.
-  [4] Zone calculation of merged CLD rules split in 3 buckets (A/B/C): most
-      Intranet rules already exist on ENT, XL rules now use NAT sources.
-  [5] New ENT rules now carry the ENT security profile group + log
-      forwarding (zones drive IPS: no profile = no IPS).
-  [6] Merged CLD rules with broad sources (any, 10.0.0.0/8, 172.x) from
-      Internal: on ENT, Internal = XLC_AXA -> review before enabling.
-  [7] target-vsys reset after tests.
+Sub-commands
+  tag     Add a tag: a reference rule + every rule above (or below) it,
+          or a list of rules (names or UUIDs).
+  zones   Zone calculation (ENT routing AFTER the merge) -> commands that ADD
+          the missing zones (never replace).
+  nat224  For rules allowing a real XL host (10.224/10.225/10.227/10.228) that
+          is NATed on XL EU1/EU2, ADD the matching NAT IP 10.38.34.x (+ zone
+          Internal if missing). Extra hosts: --nat-map file "real_ip,nat_ip".
+  extract Export selected rules + every object they use (address, groups,
+          services, tags, app-groups): set commands for another Panorama,
+          a readable CSV with resolved IPs, and the raw XML.
 
-TOKENS TO REPLACE (send me the values and I fill them in)
-  DG_CLD / DG_ENT       device-groups of vsys CLD / ENT
-  VSYS_CLD / VSYS_ENT   vsys ids (CHECK P2)
-  RT_ENT_1..8           ENT static routes via 10.107.60.82 (CHECK P1)
-  RT_CLD_1..8           CLD static routes via ae2.1343 / ae1.3933 (CHECK P1)
-  ZONE_SRV              DMZ if intrazone-default = deny (CHECK F1)
-  NAT_ENT_SNAT          ENT NAT rule SNAT 10.107.28.0/22 (CHECK F2)
-  PROFILE_GROUP         security profile group used by ENT DMZ rules
-  LOG_PROFILE           log forwarding profile used by ENT rules
-  ADMIN_USER            your Panorama admin login
-  Template (known): SEDC-FWF-ENTITY
+Config source (one of):
+  --panorama <host> [--insecure] [--user <login>]
+                                  XML API, candidate config. Auth: --user (password asked,
+                                  hidden), else env PAN_API_KEY, else API key prompt
+  --xml-file <file>               exported Panorama config
 
--------------------------------------------------------------------------------
-1. ANALYSIS SUMMARY
--------------------------------------------------------------------------------
-Scope tomorrow: ae2.1343 (T3/AS400) and ae1.3933 (PIAAS/GEP/EPAS) move from
-vsys/VR CLD to vsys/VR ENT. CLD keeps ae1.3077, ae2.1349, ae2.2131 until the
-cleanup change. ENT keeps ae2.2130 (routes removed).
+Rule selection (zones / nat224): --tag <tag> and/or --uuid-file <file> (one rule
+UUID per line, e.g. from the traffic log "rule_uuid"), or --all.
 
-Routing ENT
-  - OK: XL arrives NATed 10.38.34.225-248 (done on XL EU1/EU2), ENT already
-    routes 10.38.34.0/23 -> 172.18.250.18.
-  - 8 routes via .82 replaced by routes via .41 / .50 (same push).
-  - 10.224.240.0/20 stays on ENT only, never announced to XL (overlap UK DC).
-  - Apps must target NAT IPs 10.38.34.x, not real XL IPs (real XL IPs go
-    to the Intranet default after the change, except 10.224.56.66/.67).
+Examples
+  python3 xlc_merge_tools.py tag    --panorama P --insecure --dg DG_CLD --ref-rule "RULE-X" --tag FR-XLC-CLD-PR
+  python3 xlc_merge_tools.py tag    --panorama P --insecure --dg DG_CLD --ref-rule "RULE-X" --direction below --tag FR-XLC-CLD-PR
+  python3 xlc_merge_tools.py tag    --panorama P --insecure --dg DG_CLD --rules-file my_rules.txt --tag FR-XLC-CLD-PR
+  python3 xlc_merge_tools.py zones  --panorama P --insecure --dg DG_ENT --tag FR-XLC-CLD-PR
+  python3 xlc_merge_tools.py zones  --panorama P --insecure --dg DG_ENT --uuid-file gwan_uuids.txt
+  python3 xlc_merge_tools.py nat224 --panorama P --insecure --dg DG_ENT --uuid-file uuids_10224.txt
+  python3 xlc_merge_tools.py nat224 --panorama P --insecure --dg DG_ENT --tag FR-XLC-CLD-PR --nat-map extra_nat.txt
+  python3 xlc_merge_tools.py extract --panorama P --insecure --dg DG_ENT --uuid-file gwan_uuids.txt --out-dir extract_gwan
+  python3 xlc_merge_tools.py extract --panorama P --insecure --dg DG_ENT --tag GWAN-XL --out-dir extract_gwan \
+          --target-dg AM-SS-EXTERNAL --chg CHG1234567 --ent-zone Outside --other-zone Inside \
+          --scope 10.80.0.0/16 --scope 10.119.0.0/19
+"""
+import argparse, csv, getpass, ipaddress, os, re, ssl, sys
+import urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
 
-Zone calculation (only External / Internal / DMZ)
-  Flow                    Before                         After (ENT)
-  XL -> servers           CLD Internal(3077) -> DMZ      Internal(3075) -> DMZ
-  Intranet -> servers     ENT Ext->DMZ + CLD DMZ->DMZ    External -> DMZ
-  Servers -> Intranet     CLD DMZ->DMZ + ENT DMZ->Ext    DMZ -> External
-  PIAAS <-> T3            intrazone DMZ (CLD)            intrazone DMZ (ENT)
-  Servers <-> Workspace   via 2130/2131                  intrazone DMZ (ENT)
+BASE = "devices/entry[@name='localhost.localdomain']"
 
-Merged CLD rules - 3 buckets (after the partial merge, in DG_ENT)
-  A. CLD DMZ -> DMZ between server segments (1343 <-> 3933 <-> 1349):
-     keep as DMZ -> DMZ. (1349 stays in CLD: those rules stay in DG_CLD.)
-  B. CLD DMZ(2131) <-> DMZ (Intranet half): ENT already filters this flow
-     today (External <-> DMZ via 2130) -> existing ENT rules keep matching.
-     Merged copies: change zones to External -> DMZ / DMZ -> External, or
-     disable them if an equivalent ENT rule exists. Note: if CLD was the
-     tighter filter, compare with the ENT rule.
-  C. CLD Internal(3077) <-> DMZ (XL with real IPs): will not match anymore
-     (XL now NATed). Replaced by the 2 new rules XLC-MERGE-*. Disable them,
-     or use their apps/services to tighten XLC-MERGE-*. Never enable a
-     bucket C rule with source any / 10.0.0.0/8 / 172.x: on ENT, Internal
-     = XLC_AXA.
-  Plus: existing ENT DMZ -> DMZ rules with broad addresses now also cover
-  AS400/EPAS/GEP: review.
+# ---------------- ENT VR AFTER the merge: route -> zone ----------------------
+def ent_routes(zone_srv):
+    r = [("0.0.0.0/0", "External"), ("10.247.7.144/29", "External")]   # default Intranet
+    for p in ["172.18.250.16/29", "10.38.34.0/23", "10.38.40.0/22", "10.73.0.0/17",
+              "10.73.94.152/29", "10.73.128.0/17", "10.76.0.0/16", "10.76.0.0/19",
+              "10.76.104.0/21", "10.76.148.0/22", "10.76.160.0/22", "10.77.152.0/22",
+              "10.107.3.0/24", "10.118.0.0/15", "10.118.128.0/20", "10.118.192.0/18",
+              "10.119.128.0/20", "10.119.192.0/18", "10.224.56.66/32", "10.224.56.67/32"]:
+        r.append((p, "Internal"))                                       # ae1.3075 XLC_AXA
+    for p in ["10.36.250.120/29", "10.37.250.0/23", "10.107.60.80/28"]:
+        r.append((p, "DMZ"))                                            # ae2.2075 / ae2.2130
+    for p in ["10.38.44.40/29", "10.107.60.0/26", "10.38.45.0/24",      # ae2.1343
+              "10.227.53.48/29", "10.39.216.0/24", "10.143.0.0/20",     # ae1.3933
+              "10.143.192.0/23", "10.205.16.0/20", "10.205.32.0/20",
+              "10.107.60.192/26"]:                                      # ae2.1349
+        r.append((p, zone_srv))
+    # 10.224.240.0/20: no static anymore -> default -> External (Intranet)
+    return [(ipaddress.ip_network(p), z) for p, z in r]
 
--------------------------------------------------------------------------------
-2. DETAILED ACTION PLAN
--------------------------------------------------------------------------------
+# Real XL ranges that CLD sent to .66 (VRF XLC): after the merge -> Intranet default
+XL_REAL = [ipaddress.ip_network(p) for p in [
+    "172.17.0.0/16", "172.18.128.0/20", "172.23.128.0/20", "172.23.192.0/20",
+    "172.24.0.0/16", "172.25.128.0/20", "172.28.124.0/24", "172.28.128.0/20",
+    "172.28.192.0/20", "172.29.56.0/23", "172.29.88.0/23", "172.29.116.0/23",
+    "172.29.136.0/23", "193.195.180.206/32", "209.201.128.0/17", "10.224.0.0/13",
+    "10.80.0.0/16"]]
 
-=== P - PREPARATION (today, no impact) ======================================
-P0  Backups: FW "save config to pre-merge-xlc.xml"; Panorama configure
-    "save config to xlc-pre-merge-panorama.xml"; note Config Audit version.
-P1  Static route names (VR ENT and VR CLD) -> RT_ENT_x / RT_CLD_x.
-P2  vsys ids -> VSYS_ENT / VSYS_CLD.
-P3  Name collisions DG_CLD vs DG_ENT (rules, addresses, groups, services,
-    tags): rename in DG_CLD before merge (merge overwrites same names).
-P4  Interface references in NAT rules (GUI, Policies > NAT, filter):
-      DG_CLD : ( to-interface eq ae2.1343 ) or ( to-interface eq ae1.3933 )
-      DG_CLD : rules using source-translation "interface" on ae2.1343/ae1.3933
-      After merge, DG_ENT: same filter for ae2.2131 / ae1.3077
-    -> set to-interface any or remove, otherwise push fails.
-P5  Confirm with app teams: AS400/EPAS use 10.38.34.x for XL targets.
-P6  Confirm XL EU1/EU2 NAT + announcement of 10.38.34.x are in place
-    (DC engineer).
-P7  Decision ae2.1349 + tell Verizon: remove 10.107.60.0/26, not /22,
-    if 1349 still used.
+# XL host (real) -> NAT IP on XL EU1/EU2 (static bidirectional)
+NAT_224 = {
+    "10.224.56.66": "10.38.34.225", "10.224.100.111": "10.38.34.226",
+    "10.225.40.185": "10.38.34.227", "10.225.40.182": "10.38.34.228",
+    "10.225.40.183": "10.38.34.229", "10.225.40.178": "10.38.34.230",
+    "10.225.56.5": "10.38.34.231", "10.228.49.34": "10.38.34.232",
+    "10.228.49.114": "10.38.34.233", "10.228.49.113": "10.38.34.234",
+    "10.228.48.91": "10.38.34.235", "10.228.49.112": "10.38.34.236",
+    "10.227.13.230": "10.38.34.237", "10.225.40.86": "10.38.34.238",
+    "10.224.40.103": "10.38.34.239", "10.224.40.53": "10.38.34.240",
+    "10.224.65.175": "10.38.34.241", "10.228.49.65": "10.38.34.242",
+    "10.224.24.10": "10.38.34.243", "10.224.40.9": "10.38.34.244",
+    "10.228.49.8": "10.38.34.245", "10.224.65.45": "10.38.34.246",
+    "10.225.48.139": "10.38.34.247", "10.224.10.31": "10.38.34.248"}
 
-=== F - FW CHECKS BEFORE (FW CLI) ===========================================
-F1  Intrazone ENT (target-vsys VSYS_ENT): DMZ -> DMZ test
-    -> deny: ZONE_SRV = DMZ. allow: create dedicated zone.
-F2  ENT NAT SNAT 10.107.28.0/22: rule name + Destination Interface.
+# ---------------------------- config access ----------------------------------
+class Source:
+    def __init__(self, a):
+        self.a = a
+        if a.xml_file:
+            self.root = ET.parse(a.xml_file).getroot()
+            if self.root.tag != "config":
+                c = self.root.find(".//config")
+                if c is None:
+                    sys.exit("ERROR: no <config> element in the XML file")
+                self.root = c
+        else:
+            self.ctx = ssl._create_unverified_context() if a.insecure else ssl.create_default_context()
+            if a.user:
+                self.key = self.keygen(a.user, getpass.getpass(f"Password for {a.user}: "))
+            else:
+                self.key = os.environ.get("PAN_API_KEY") or getpass.getpass("Panorama API key: ")
 
-=== M - PRE-STAGE DG ONLY (today, commit to Panorama, NO push) ==============
-M1  Partial merge DG_CLD -> DG_ENT (objects then rules).
-M2  GUI, DG_ENT: bucket A/B/C review, zones, move above ENT deny,
-    tag XLC-CLD-MERGE. Merged rules can stay enabled ONLY if they cannot
-    match before the move (zone ZONE_SRV rules targeting 1343/3933 nets);
-    if unsure, disable and enable in the window.
-M3  New ENT rules XLC-MERGE-XL-to-AXA / XLC-MERGE-AXA-to-XL (+ profiles).
-M4  Commit partial admin ADMIN_USER to Panorama. No push.
-    (These DG rules are harmless if pushed early: the server nets are still
-    behind ae2.2130/CLD, so XL NAT traffic never reaches them via 3075.)
+    def keygen(self, user, pwd):
+        """login/password -> API key (POST: password never in the URL)"""
+        data = urllib.parse.urlencode({"type": "keygen", "user": user, "password": pwd}).encode()
+        try:
+            with urllib.request.urlopen(f"https://{self.a.panorama}/api/", data=data,
+                                        context=self.ctx, timeout=60) as resp:
+                r = ET.fromstring(resp.read())
+        except Exception as e:
+            sys.exit(f"ERROR keygen: {e}")
+        key = r.findtext("result/key")
+        if r.get("status") != "success" or not key:
+            sys.exit("ERROR keygen: login refused (" + "".join(r.itertext()).strip() + ")")
+        return key
 
-=== C - CUTOVER (change window) =============================================
-C0  Bridge open. Check Config Audit: nobody else has pending template
-    changes on SEDC-FWF-ENTITY.
-C1  Template changes (Panorama CLI, configure):
-      a) VR CLD: delete RT_CLD_1..8
-      b) move ae2.1343 / ae1.3933 (VR, vsys import, zone)
-      c) VR ENT: delete RT_ENT_1..8, add 8 new routes
-      d) if F2: NAT_ENT_SNAT to-interface any
-      e) enable merged/disabled rules needed (bucket A, M3)
-C2  Commit partial admin ADMIN_USER, then GUI Push to Devices:
-      DG_ENT + DG_CLD + template SEDC-FWF-ENTITY, both HA peers.
-      (Preview Changes + Validate first.)
-C3  FW checks: interfaces, routes, pings, policy/NAT tests per flow
-    (one test per row of the zone table), drop counters.
-C4  Upstream in order: SCP statics+BGP -> PS-RTR -> NTT AXA_to_XLC_in ->
-    EU FWs/Verizon EUDC/AMERDC -> Verizon ADD FROM-AXAXL-FIREWALL (step 7).
-    Never announce 10.224.240/20, 10.38.45/24, 209.201.128/17,
-    193.195.180.206/32 towards XL.
-C5  Tests AS400 / EPAS / GEP + XL WLC (Monitor > Traffic on 10.38.34.224/27).
-C6  Tests OK -> Verizon REMOVES FROM-AXAGO-AXAXLVRF-LAN (step 5).
-C7  Failover Clichy / Lognes.
-C8  GO / NO-GO (30 min max on a blocking issue -> rollback).
+    def get(self, rel):
+        if self.a.xml_file:
+            return self.root.find(rel)
+        q = urllib.parse.urlencode({"type": "config", "action": "get",
+                                    "xpath": "/config/" + rel, "key": self.key})
+        with urllib.request.urlopen(f"https://{self.a.panorama}/api/?{q}",
+                                    context=self.ctx, timeout=60) as resp:
+            r = ET.fromstring(resp.read())
+        if r.get("status") != "success":
+            sys.exit(f"ERROR API on {rel}: {''.join(r.itertext()).strip()}")
+        res = r.find("result")
+        return res[0] if res is not None and len(res) else None
 
-=== A - AFTER (separate change) =============================================
-  ae2.1349, delete ae2.2130/2131/3077 + remaining routes, VR/vsys/zones CLD,
-  DG_CLD, ACI L3Out 2130/2131, remove disabled bucket B/C rules, Visio.
+def dg_path(dg):
+    return f"{BASE}/device-group/entry[@name='{dg}']"
 
--------------------------------------------------------------------------------
-3. ROLLBACK
--------------------------------------------------------------------------------
-RB1 Upstream reverse: Verizon re-adds FROM-AXAGO-AXAXLVRF-LAN, removes
-    FROM-AXAXL-FIREWALL; EU FWs / NTT / PS-RTR / SCP remove their adds.
-RB2 Panorama: load config from xlc-pre-merge-panorama.xml, commit, push
-    DG_ENT + DG_CLD + template (check Config Audit: no other admin commit
-    since P0, otherwise revert manually = reverse of C1).
-RB3 Emergency FW: load config from pre-merge-xlc.xml + commit, then
-    re-sync Panorama before any push.
-RB4 Verify: interfaces back in CLD, CLD routes via .41/.50, ENT routes via
-    .82, pings, app tests.
+def auto_parents(src, dg):
+    """DG hierarchy (nearest parent first) from Panorama readonly config"""
+    chain, cur = [], dg
+    for _ in range(10):
+        n = src.get(f"readonly/{BASE}/device-group/entry[@name='{cur}']/parent-dg")
+        p = (n.text or "").strip() if n is not None else ""
+        if not p or p in chain:
+            break
+        chain.append(p); cur = p
+    return chain
 
-===============================================================================
-4. COMMAND-ONLY PLAN
-===============================================================================
+def load_objects(src, dg, parents):
+    addrs, groups = {}, {}
+    for sc in ["shared"] + [dg_path(p) for p in reversed(parents)] + [dg_path(dg)]:
+        for kind, store in (("address", addrs), ("address-group", groups)):
+            n = src.get(f"{sc}/{kind}")
+            if n is not None:
+                for e in n.findall("entry"):
+                    store[e.get("name")] = e
+    return addrs, groups
 
-######## P0 - BACKUP
-# FW active (configure):
-save config to pre-merge-xlc.xml
-# Panorama (configure):
-save config to xlc-pre-merge-panorama.xml
+def literal(v):
+    try:
+        if "-" in v:
+            s, e = v.split("-", 1)
+            return list(ipaddress.summarize_address_range(ipaddress.ip_address(s.strip()),
+                                                          ipaddress.ip_address(e.strip())))
+        return [ipaddress.ip_network(v, strict=False)]
+    except ValueError:
+        return None
 
-######## P1 / P2 - NAMES (Panorama, configure)
-show template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route
-show template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route
-show template SEDC-FWF-ENTITY config devices localhost.localdomain vsys
+def resolve(name, addrs, groups, seen=None):
+    """-> (networks or None for any, notes)"""
+    if name == "any":
+        return None, []
+    seen = seen or set()
+    if name in seen:
+        return [], [f"{name}:loop"]
+    seen.add(name)
+    if name in addrs:
+        e = addrs[name]
+        for t in ("ip-netmask", "ip-range"):
+            v = e.findtext(t)
+            if v:
+                n = literal(v.strip())
+                return (n, []) if n else ([], [f"{name}:bad {t}"])
+        return [], [f"{name}:{'fqdn' if e.findtext('fqdn') else 'unsupported'}"]
+    if name in groups:
+        g = groups[name]
+        if g.find("dynamic") is not None:
+            return [], [f"{name}:dynamic group"]
+        nets, notes = [], []
+        for m in g.findall("static/member"):
+            n, no = resolve(m.text, addrs, groups, seen)
+            if n is None:
+                return None, []
+            nets += n; notes += no
+        return nets, notes
+    n = literal(name)
+    return (n, []) if n else ([], [f"{name}:not found"])
 
-######## F1 / F2 - FW CLI
-set system setting target-vsys VSYS_ENT
-test security-policy-match from DMZ to DMZ source 10.37.250.10 destination 10.107.60.10 protocol 6 destination-port 445
-test nat-policy-match from External to DMZ source 10.142.5.10 destination 10.107.60.20 protocol 6 destination-port 23
-set system setting target-vsys none
+def resolve_list(members, addrs, groups):
+    nets, notes = [], []
+    for m in members:
+        n, no = resolve(m, addrs, groups)
+        if n is None:
+            return None, []
+        nets += n; notes += no
+    return nets, notes
 
-######## M1 - PARTIAL MERGE (Panorama, configure)
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/tag to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/tag
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/address to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/address
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/address-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/address-group
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/service to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/service
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/service-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/service-group
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/application-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/application-group
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/application-filter to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/application-filter
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/profile-group to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/profile-group
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/pre-rulebase/security to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/pre-rulebase/security
-load config partial mode merge from xlc-pre-merge-panorama.xml from-xpath devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_CLD']/pre-rulebase/nat to-xpath /config/devices/entry[@name='localhost.localdomain']/device-group/entry[@name='DG_ENT']/pre-rulebase/nat
-# "no such node" on an object type = empty in DG_CLD -> skip
-# M2 in GUI: buckets A/B/C, zones, move above deny, tag XLC-CLD-MERGE, P4 filter
+def members(r, path):
+    return [m.text for m in r.findall(f"{path}/member")]
 
-######## M3 - NEW ENT RULES (Panorama, configure)
-set device-group DG_ENT address XLC-NAT-10.38.34.225-248 ip-range 10.38.34.225-10.38.34.248
-set device-group DG_ENT address XLC-AS400-10.107.60.0_26 ip-netmask 10.107.60.0/26
-set device-group DG_ENT address XLC-T3-10.38.45.0_24 ip-netmask 10.38.45.0/24
-set device-group DG_ENT address XLC-EPAS-10.39.216.0_24 ip-netmask 10.39.216.0/24
-set device-group DG_ENT address XLC-PIAAS-10.143.0.0_20 ip-netmask 10.143.0.0/20
-set device-group DG_ENT address XLC-PIAAS-10.143.192.0_23 ip-netmask 10.143.192.0/23
-set device-group DG_ENT address XLC-PIAAS-10.205.16.0_20 ip-netmask 10.205.16.0/20
-set device-group DG_ENT address XLC-PIAAS-10.205.32.0_20 ip-netmask 10.205.32.0/20
-set device-group DG_ENT address-group XLC-AS400-EPAS-GEP-NETS static [ XLC-AS400-10.107.60.0_26 XLC-T3-10.38.45.0_24 XLC-EPAS-10.39.216.0_24 XLC-PIAAS-10.143.0.0_20 XLC-PIAAS-10.143.192.0_23 XLC-PIAAS-10.205.16.0_20 XLC-PIAAS-10.205.32.0_20 ]
-set device-group DG_ENT pre-rulebase security rules XLC-MERGE-XL-to-AXA from Internal to ZONE_SRV source XLC-NAT-10.38.34.225-248 destination XLC-AS400-EPAS-GEP-NETS application any service any action allow log-end yes log-setting LOG_PROFILE profile-setting group PROFILE_GROUP tag XLC-CLD-MERGE
-set device-group DG_ENT pre-rulebase security rules XLC-MERGE-AXA-to-XL from ZONE_SRV to Internal source XLC-AS400-EPAS-GEP-NETS destination XLC-NAT-10.38.34.225-248 application any service any action allow log-end yes log-setting LOG_PROFILE profile-setting group PROFILE_GROUP tag XLC-CLD-MERGE
-# (create tag first if needed: set device-group DG_ENT tag XLC-CLD-MERGE color color1)
-# Place above the ENT deny rule (GUI drag, or: move device-group DG_ENT pre-rulebase security rules XLC-MERGE-XL-to-AXA before <ENT_DENY_RULE>)
+def q(name):
+    return '"' + name.replace('"', '\\"') + '"'
 
-######## M4 - COMMIT DG ONLY (Panorama, configure) - NO PUSH
-commit partial admin ADMIN_USER description "XLC merge - DG prestage"
+def rules_of(src, dg, rulebase, kind="security"):
+    n = src.get(f"{dg_path(dg)}/{rulebase}/{kind}/rules")
+    return [] if n is None else n.findall("entry")
 
-######## C1 - CUTOVER TEMPLATE CHANGES (Panorama, configure)
-# a) VR CLD routes
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_1
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_2
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_3
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_4
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_5
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_6
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_7
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_8
-# b) interfaces
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface ae2.1343
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface ae1.3933
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 ae2.1343
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 ae1.3933
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD import network interface ae2.1343
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_CLD import network interface ae1.3933
-set template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_ENT import network interface [ ae2.1343 ae1.3933 ]
-set template SEDC-FWF-ENTITY config devices localhost.localdomain vsys VSYS_ENT zone ZONE_SRV network layer3 [ ae2.1343 ae1.3933 ]
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR interface [ ae2.1343 ae1.3933 ]
-# c) VR ENT routes
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_1
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_2
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_3
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_4
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_5
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_6
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_7
-delete template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_8
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.107.60.0_26 destination 10.107.60.0/26 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.38.45.0_24 destination 10.38.45.0/24 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.39.216.0_24 destination 10.39.216.0/24 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.0.0_20 destination 10.143.0.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.192.0_23 destination 10.143.192.0/23 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.16.0_20 destination 10.205.16.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.32.0_20 destination 10.205.32.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template SEDC-FWF-ENTITY config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.224.240.0_20 destination 10.224.240.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-# d) only if F2 showed to-interface ae2.2130
-set device-group DG_ENT pre-rulebase nat rules NAT_ENT_SNAT to-interface any
+def select(rules, a):
+    if a.all:
+        return rules
+    uuids = set()
+    if a.uuid_file:
+        with open(a.uuid_file, encoding="utf-8") as f:
+            uuids = {l.strip().lower() for l in f if l.strip()}
+    a._uuids = uuids
+    a._found = getattr(a, "_found", set())
+    out = []
+    for r in rules:
+        u = (r.get("uuid") or "").lower()
+        nm = (r.get("name") or "").lower()
+        if (a.tag and a.tag in members(r, "tag")) or (u and u in uuids) or nm in uuids:
+            out.append(r); a._found.add(u); a._found.add(nm)
+    return out
 
-######## C2 - COMMIT + PUSH
-commit partial admin ADMIN_USER description "XLC CLD to ENT merge - cutover"
-# GUI: Commit > Push to Devices > DG_ENT + DG_CLD + template SEDC-FWF-ENTITY > Preview > Validate > Push
+def warn_missing(a):
+    for u in sorted(getattr(a, "_uuids", set()) - getattr(a, "_found", set())):
+        print(f"# WARNING: {u} not found in {a.dg} as rule UUID or rule name (other DG, typo?)")
 
-######## C3 - FW CHECKS (FW CLI)
-show interface ae2.1343
-show interface ae1.3933
-show routing route virtual-router FR-XLC-ENT-PR
-ping source 10.38.44.46 host 10.38.44.41
-ping source 10.227.53.49 host 10.227.53.50
-set system setting target-vsys VSYS_ENT
-test security-policy-match from Internal to ZONE_SRV source 10.38.34.225 destination 10.107.60.20 protocol 6 destination-port 446
-test security-policy-match from ZONE_SRV to Internal source 10.107.60.20 destination 10.38.34.225 protocol 6 destination-port 446
-test security-policy-match from External to ZONE_SRV source 10.142.5.10 destination 10.107.60.20 protocol 6 destination-port 23
-test security-policy-match from ZONE_SRV to External source 10.107.60.20 destination 10.142.5.10 protocol 6 destination-port 443
-test security-policy-match from ZONE_SRV to ZONE_SRV source 10.39.216.244 destination 10.107.60.20 protocol 6 destination-port 446
-test nat-policy-match from External to ZONE_SRV source 10.142.5.10 destination 10.107.60.20 protocol 6 destination-port 23
-set system setting target-vsys none
-show counter global filter delta yes severity drop
+def write_out(cmds, path, header):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(header + "\n" + "\n".join(cmds) + "\n")
+    print("\n".join(cmds))
+    print(f"\n# {len([c for c in cmds if c.startswith('set ')])} commands written to {path}")
 
-######## RB - ROLLBACK
-# Panorama (configure):
-load config from xlc-pre-merge-panorama.xml
-commit partial admin ADMIN_USER description "XLC merge ROLLBACK"
-# GUI: Push to Devices > DG_ENT + DG_CLD + template SEDC-FWF-ENTITY
-# Emergency FW (configure):
-load config from pre-merge-xlc.xml
-commit
-===============================================================================
+# ---------------------------- sub-command: tag -------------------------------
+def cmd_tag(a, src):
+    rules = rules_of(src, a.dg, a.rulebase, a.type)
+    names = [r.get("name") for r in rules]
+    if a.rules_file:
+        with open(a.rules_file, encoding="utf-8") as f:
+            wanted = [l.strip() for l in f if l.strip() and not l.startswith("#")]
+        wl = {w.lower() for w in wanted}
+        chosen = [r for r in rules if r.get("name") in wanted or (r.get("uuid") or "").lower() in wl]
+        found = {r.get("name") for r in chosen} | {(r.get("uuid") or "").lower() for r in chosen}
+        for w in wanted:
+            if w not in found and w.lower() not in found:
+                print(f"# WARNING: rule '{w}' not found in {a.dg} {a.rulebase} {a.type}")
+        what = f"rules listed in {a.rules_file}"
+    else:
+        if a.ref_rule not in names:
+            sys.exit(f"ERROR: rule '{a.ref_rule}' not found in {a.dg} {a.rulebase} {a.type}")
+        idx = names.index(a.ref_rule)
+        chosen = rules[:idx + 1] if a.direction == "above" else rules[idx:]
+        what = f"'{a.ref_rule}' and every rule {a.direction} it"
+    cmds = [f"set device-group {a.dg} tag {q(a.tag)} color {a.color}"]
+    skipped = 0
+    for r in chosen:
+        if a.tag in members(r, "tag"):
+            skipped += 1
+            continue
+        cmds.append(f"set device-group {a.dg} {a.rulebase} {a.type} rules {q(r.get('name'))} tag {q(a.tag)}")
+    cmds.append(f"# {len(chosen)} rules selected: {what} ({skipped} already tagged)")
+    write_out(cmds, a.out or f"cmd_tag_{a.dg}.txt", f"# tag '{a.tag}' on {a.dg} {a.rulebase} {a.type} (configure mode)")
+
+# ---------------------------- sub-command: zones -----------------------------
+def zones_for(net, routes):
+    z = set()
+    cover = [(r, zn) for r, zn in routes if r.version == net.version and net.subnet_of(r)]
+    if cover:
+        z.add(max(cover, key=lambda x: x[0].prefixlen)[1])
+    for r, zn in routes:
+        if r.version == net.version and r != net and r.subnet_of(net):
+            z.add(zn)
+    return z
+
+def template_routes(src, tpl, vr):
+    """routes (connected + static) of a VR read from a Panorama template, each with its zone"""
+    bases = [f"{BASE}/template/entry[@name='{tpl}']/config/devices/entry[@name='localhost.localdomain']",
+             f"{BASE}/template/entry[@name='{tpl}']/config"]
+    vrn = base = None
+    for b in bases:
+        vrn = src.get(f"{b}/network/virtual-router/entry[@name='{vr}']")
+        if vrn is not None:
+            base = b
+            break
+    if vrn is None:
+        sys.exit(f"ERROR: VR {vr} not found in template {tpl}")
+    ifaces = set(members(vrn, "interface"))
+    zmap = {}
+    vs = src.get(f"{base}/vsys")
+    if vs is not None:
+        for v in vs.findall("entry"):
+            for z in v.findall("zone/entry"):
+                for m in z.findall("network/layer3/member"):
+                    zmap[m.text] = z.get("name")
+    routes, notes = [], []
+    connected = []
+    netif = src.get(f"{base}/network/interface")
+    if netif is not None:
+        for e in netif.iter("entry"):
+            nm = e.get("name")
+            if nm not in ifaces:
+                continue
+            for ipe in e.findall("ip/entry") + e.findall("layer3/ip/entry"):
+                try:
+                    net = ipaddress.ip_interface(ipe.get("name")).network
+                except ValueError:
+                    notes.append(f"{nm}: ip '{ipe.get('name')}' not a literal (object/variable) - skipped")
+                    continue
+                connected.append((net, nm))
+                routes.append((net, zmap.get(nm, f"?{nm}"), f"connected {nm}"))
+    for e in vrn.findall("routing-table/ip/static-route/entry"):
+        dst, itf, nh = e.findtext("destination"), e.findtext("interface"), e.findtext("nexthop/ip-address")
+        try:
+            net = ipaddress.ip_network(dst, strict=False)
+        except (ValueError, TypeError):
+            notes.append(f"static {e.get('name')}: destination '{dst}' not a literal - skipped")
+            continue
+        if not itf and nh:
+            hits = [c for c in connected if ipaddress.ip_address(nh) in c[0]]
+            itf = hits[0][1] if hits else None
+        if not itf:
+            notes.append(f"static {e.get('name')} {dst}: no interface - skipped")
+            continue
+        routes.append((net, zmap.get(itf, f"?{itf}"), f"static {e.get('name')} {itf}"))
+    for n in notes:
+        print(f"# WARNING routing: {n}")
+    unknown = sorted({z for _, z, _ in routes if z.startswith("?")})
+    if unknown:
+        print(f"# WARNING routing: interface(s) without zone in the template: {' '.join(unknown)}")
+    print(f"# routing from template {tpl} VR {vr}: {len(routes)} routes "
+          f"({len(connected)} connected), zones: {' '.join(sorted({z for _, z, _ in routes}))}")
+    return [(n, z) for n, z, _ in routes]
+
+def xl_real(nets):
+    return sorted({str(x) for n in nets for x in XL_REAL
+                   if n.version == x.version and (n.subnet_of(x) or x.subnet_of(n))})
+
+# networks that are in zone DMZ in ENT after the merge (servers 1343/3933/1349 + Workspace 2075
+# + interco 2130): a CLD 'DMZ' side made only of these does not need External
+SERVER_NETS = ["10.38.44.40/29", "10.107.60.0/26", "10.38.45.0/24", "10.227.53.48/29", "10.39.216.0/24",
+               "10.143.0.0/20", "10.143.192.0/23", "10.205.16.0/20", "10.205.32.0/20", "10.107.60.192/26",
+               "10.37.250.0/23", "10.36.250.120/29", "10.107.60.80/28"]
+
+def cmd_zones_logic(a, src):
+    """CLD -> ENT zone translation (no routing calculation), append only:
+       - Internal (CLD ae1.3077) = Internal (ENT ae1.3075): nothing
+       - DMZ in CLD = servers + ae2.2131 (Intranet via ENT). In ENT the Intranet is External:
+         DMZ side with 'any', or with addresses that are not servers / not XL -> + External
+       - XL ranges (--ignore) never trigger anything"""
+    addrs, groups = load_objects(src, a.dg, a.parent_dg)
+    srv = [ipaddress.ip_network(x) for x in SERVER_NETS]
+    ignore = [ipaddress.ip_network(x, strict=False) for x in a.ignore]
+    cmds, report = [], []
+    for rb in ("pre-rulebase", "post-rulebase"):
+        for r in select(rules_of(src, a.dg, rb), a):
+            name, notes = r.get("name"), []
+            for field, zfield in (("source", "from"), ("destination", "to")):
+                cfg = members(r, zfield)
+                if a.dmz_zone not in cfg or a.ext_zone in cfg or "any" in cfg:
+                    continue
+                if r.findtext(f"negate-{field}") == "yes":
+                    notes.append(f"{zfield} DMZ: negate-{field} used - CHECK by hand, nothing generated")
+                    continue
+                nets, unres = resolve_list(members(r, field), addrs, groups)
+                if unres:
+                    notes.append(f"{field} unresolved: {' '.join(unres)} - CHECK")
+                if nets is not None and not nets:
+                    notes.append(f"{zfield} DMZ: no address resolved - CHECK by hand, nothing generated")
+                    continue
+                if nets is None:
+                    why = "address any (Intranet was reachable via ae2.2131 = DMZ)"
+                else:
+                    rest = [n for n in nets if not any(n.subnet_of(x) for x in srv)
+                            and not any(n.subnet_of(x) for x in ignore)]
+                    if not rest:
+                        notes.append(f"{zfield} DMZ: only servers/XL -> nothing")
+                        continue
+                    why = "non-server addresses " + " ".join(str(n) for n in rest[:6]) + (" ..." if len(rest) > 6 else "")
+                cmds.append(f"set device-group {a.dg} {rb} security rules {q(name)} {zfield} {a.ext_zone}")
+                notes.append(f"ADD {zfield} {a.ext_zone} ({why})")
+            if r.findtext("disabled") == "yes":
+                notes.append("rule disabled")
+            report.append({"rulebase": rb, "rule": name, "uuid": r.get("uuid") or "",
+                           "from": ",".join(members(r, "from")), "to": ",".join(members(r, "to")),
+                           "notes": " | ".join(notes) or "no change"})
+    out = a.out or f"cmd_zones_{a.dg}.txt"
+    with open(out.replace(".txt", "_report.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["rulebase", "rule", "uuid", "from", "to", "notes"], delimiter=";")
+        w.writeheader(); w.writerows(report)
+    nchk = sum("CHECK" in r_["notes"] for r_ in report)
+    print(f"# {len(report)} rules analysed, {len(cmds)} zones to append, {nchk} rules to CHECK by hand")
+    write_out(cmds, out, f"# zones to APPEND on {a.dg} - logic CLD->ENT (DMZ non-server -> +{a.ext_zone})")
+    print(f"# report: {out.replace('.txt', '_report.csv')}")
+
+def cmd_zones(a, src):
+    if a.mode == "logic":
+        return cmd_zones_logic(a, src)
+    routes = template_routes(src, a.template, a.vr) if a.template else ent_routes(a.zone_srv)
+    ignore = [ipaddress.ip_network(x, strict=False) for x in a.ignore]
+    addrs, groups = load_objects(src, a.dg, a.parent_dg)
+    cmds, report = [], []
+    for rb in ("pre-rulebase", "post-rulebase"):
+        for r in select(rules_of(src, a.dg, rb), a):
+            name = r.get("name")
+            notes = []
+            for field, zfield in (("source", "from"), ("destination", "to")):
+                cfg = members(r, zfield)
+                nets, unres = resolve_list(members(r, field), addrs, groups)
+                if unres:
+                    notes.append(f"{field} unresolved: {' '.join(unres)}")
+                if nets is None:
+                    continue                       # address any -> nothing to compute
+                exp, skipped = set(), []
+                for n in nets:
+                    if any(n.subnet_of(ig) for ig in ignore):
+                        skipped.append(str(n))          # e.g. 10.224/13: XL, handled by NAT -> no zone
+                        continue
+                    exp |= zones_for(n, routes)
+                if skipped:
+                    notes.append(f"{field} ignored (no zone added): {' '.join(skipped)}")
+                hits = xl_real(nets)
+                if hits:
+                    notes.append(f"{field} real XL range {' '.join(hits)} -> now via Intranet (NAT or GWAN?)")
+                if "any" in cfg:
+                    continue
+                for z in sorted(exp - set(cfg)):
+                    cmds.append(f"set device-group {a.dg} {rb} security rules {q(name)} {zfield} {z}")
+                    notes.append(f"ADD {zfield} {z}")
+            if r.findtext("negate-source") == "yes" or r.findtext("negate-destination") == "yes":
+                notes.append("negate used: check manually")
+            report.append({"rulebase": rb, "rule": name, "uuid": r.get("uuid") or "",
+                           "from": ",".join(members(r, "from")), "to": ",".join(members(r, "to")),
+                           "notes": " | ".join(notes) or "OK"})
+    for rb in ("pre-rulebase", "post-rulebase"):
+        for r in select(rules_of(src, a.dg, rb, "nat"), a):
+            cmds.append(f"# NAT rule {r.get('name')}: zones not changed by script (single 'to' zone) - check by hand")
+    out = a.out or f"cmd_zones_{a.dg}.txt"
+    with open(out.replace(".txt", "_report.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["rulebase", "rule", "uuid", "from", "to", "notes"], delimiter=";")
+        w.writeheader(); w.writerows(report)
+    write_out(cmds, out, f"# zones to ADD on {a.dg} (ENT routing after merge, server zone {a.zone_srv})")
+    print(f"# report: {out.replace('.txt', '_report.csv')}")
+
+# ---------------------------- sub-command: nat224 ----------------------------
+def cmd_nat224(a, src):
+    addrs, groups = load_objects(src, a.dg, a.parent_dg)
+    mapping = dict(NAT_224)
+    if a.nat_map:                        # extra "real_ip,nat_ip" lines (e.g. 10.245.48.104,10.38.34.249)
+        with open(a.nat_map, encoding="utf-8") as f:
+            for l in f:
+                l = l.strip()
+                if l and not l.startswith("#"):
+                    k, v = [x.strip() for x in l.replace(";", ",").split(",")[:2]]
+                    mapping[k] = v
+    hosts = {ipaddress.ip_address(k): ipaddress.ip_address(v) for k, v in mapping.items()}
+    objs, cmds, nsel = set(), [], 0
+    by_val = {}
+    for an, ae in addrs.items():
+        v = (ae.findtext("ip-netmask") or ae.findtext("ip-range") or "").strip()
+        if v:
+            n = literal(v)
+            if n and len(n) == 1:
+                by_val.setdefault(n[0], an)
+    fields = [f.strip() for f in a.fields.split(",")]
+    for rb in ("pre-rulebase", "post-rulebase"):
+        for r in select(rules_of(src, a.dg, rb), a):
+            name = r.get("name"); nsel += 1
+            for field, zfield in (("source", "from"), ("destination", "to")):
+                if field not in fields:
+                    continue
+                nets, unres = resolve_list(members(r, field), addrs, groups)
+                if unres:
+                    print(f"# WARNING {name} ({field}): unresolved {' '.join(unres)}")
+                if a.debug:
+                    print(f"# DEBUG {name} ({field}): {members(r, field)} -> "
+                          + ("any" if nets is None else " ".join(str(n) for n in nets)))
+                if nets is None:
+                    continue                       # any: already covers NAT IPs
+                # one-to-one: a /32 that is a NATed host -> its own NAT IP
+                # subnet/range containing NATed host(s) -> the whole NAT range
+                rng = [min(hosts.values()), max(hosts.values())]
+                has_full = any(rng[0] in n and rng[1] in n for n in nets)
+                single, need_full, why = [], False, []
+                for n in nets:
+                    inside = [h for h in hosts if h in n]
+                    if not inside:
+                        continue
+                    if n.prefixlen == 32:
+                        single.append(inside[0])
+                    else:
+                        need_full = True
+                        why.append(str(n))
+                todo = []
+                if need_full and not has_full:
+                    todo.append((f"XL-NAT-{rng[0]}-{str(rng[1]).split('.')[-1]}",
+                                 f"ip-range {rng[0]}-{rng[1]}",
+                                 "XL EU1/EU2 NAT range (subnet " + " ".join(sorted(set(why))) + ")"))
+                if not need_full:
+                    for h in sorted(set(single)):
+                        n_ip = hosts[h]
+                        if not any(n_ip in n for n in nets):
+                            todo.append((f"XL-NAT-{n_ip}", f"ip-netmask {n_ip}/32", f"XL EU1/EU2 NAT of {h}"))
+                if not todo:
+                    continue
+                cmds.append(f"# {name} ({field}): " + ("whole NAT range, subnet " + " ".join(sorted(set(why)))
+                                                       if need_full else
+                                                       "one-to-one " + ", ".join(f"{h}->{hosts[h]}" for h in sorted(set(single)))))
+                for obj, val, desc in todo:
+                    vn = literal(val.split(" ", 1)[1])
+                    if vn and len(vn) == 1 and vn[0] in by_val:
+                        obj = by_val[vn[0]]                 # existing object with same IP -> reuse
+                    if obj not in objs and obj not in addrs:
+                        clean = re.sub(r"[^A-Za-z0-9 ._-]", " ", desc)[:250]
+                        cmds.insert(0, f'set device-group {a.dg} address {obj} description "{clean}"')
+                        cmds.insert(0, f"set device-group {a.dg} address {obj} {val}")
+                        objs.add(obj)
+                    cmds.append(f"set device-group {a.dg} {rb} security rules {q(name)} {field} {obj}")
+                z = members(r, zfield)
+                if a.nat_zone and "any" not in z and a.nat_zone not in z:
+                    cmds.append(f"set device-group {a.dg} {rb} security rules {q(name)} {zfield} {a.nat_zone}")
+    print(f"# {nsel} rules selected in {a.dg} (objects from: {', '.join(['shared'] + a.parent_dg[::-1] + [a.dg])})")
+    if not nsel:
+        print("# -> no rule selected: check the tag name / DG (pre and post-rulebase checked)")
+        return
+    if not cmds:
+        print("# nothing to add: no selected rule allows a NATed XL host without its NAT IP")
+        print("# (use --debug to see what each source/destination resolves to)")
+        return
+    write_out(cmds, a.out or f"cmd_nat224_{a.dg}.txt",
+              f"# add NAT IPs 10.38.34.x next to the real XL hosts on {a.dg} (configure mode)")
+
+
+# ---------------------------- sub-command: extract ---------------------------
+OBJ_KINDS = ["tag", "address", "address-group", "service", "service-group", "application-group"]
+PREDEF = {"any", "application-default", "service-http", "service-https"}
+
+def load_all(src, dg, parents):
+    objs = {k: {} for k in OBJ_KINDS}
+    for sc_name, sc in [("shared", "shared")] + [(p, dg_path(p)) for p in reversed(parents)] + [(dg, dg_path(dg))]:
+        for k in OBJ_KINDS:
+            n = src.get(f"{sc}/{k}")
+            if n is not None:
+                for e in n.findall("entry"):
+                    objs[k][e.get("name")] = (sc_name, e)
+    return objs
+
+def obj_set(kind, e, tdg):
+    n, base = q(e.get("name")), f"set device-group {tdg} {kind}"
+    out = []
+    if kind == "tag":
+        out.append(f"{base} {n}" + (f" color {e.findtext('color')}" if e.findtext("color") else ""))
+    elif kind == "address":
+        for t in ("ip-netmask", "ip-range", "fqdn", "ip-wildcard"):
+            if e.findtext(t):
+                out.append(f"{base} {n} {t} {e.findtext(t)}")
+    elif kind == "address-group":
+        st = [m.text for m in e.findall("static/member")]
+        if st:
+            out.append(f"{base} {n} static [ {' '.join(q(m) for m in st)} ]")
+        elif e.findtext("dynamic/filter"):
+            out.append(f"{base} {n} dynamic filter {q(e.findtext('dynamic/filter'))}")
+    elif kind == "service":
+        for proto in ("tcp", "udp"):
+            pr = e.find(f"protocol/{proto}")
+            if pr is not None:
+                line = f"{base} {n} protocol {proto} port {pr.findtext('port')}"
+                if pr.findtext("source-port"):
+                    line += f" source-port {pr.findtext('source-port')}"
+                out.append(line)
+    elif kind in ("service-group", "application-group"):
+        mem = [m.text for m in e.findall("members/member")]
+        out.append(f"{base} {n} members [ {' '.join(q(m) for m in mem)} ]")
+    if e.findtext("description"):
+        out.append(f"{base} {n} description {q(e.findtext('description'))}")
+    tags = [m.text for m in e.findall("tag/member")]
+    if tags and kind != "tag":
+        out.append(f"{base} {n} tag [ {' '.join(q(t) for t in tags)} ]")
+    return out
+
+# ENT-PR side networks (servers + Workspace) used to tell which side of a rule is ENT
+ENT_SIDE = [ipaddress.ip_network(p) for p in [
+    "10.38.44.40/29", "10.107.60.0/26", "10.38.45.0/24", "10.227.53.48/29", "10.39.216.0/24",
+    "10.143.0.0/20", "10.143.192.0/23", "10.205.16.0/20", "10.205.32.0/20", "10.107.60.192/26",
+    "10.36.250.120/29", "10.37.250.0/23"]]
+
+def side_of(nets):
+    if nets is None:
+        return "any"
+    if not nets:
+        return "unknown"
+    if all(any(n.subnet_of(e) for e in ENT_SIDE) for n in nets):
+        return "ent"
+    if not any(n.overlaps(e) for n in nets for e in ENT_SIDE):
+        return "other"
+    return "mixed"
+
+def leaves(name, addrs, groups, seen=None):
+    """flatten a member into leaf address objects / literal IPs"""
+    seen = seen or set()
+    if name in seen:
+        return []
+    seen.add(name)
+    if name in groups and groups[name].find("dynamic") is None:
+        out = []
+        for m in groups[name].findall("static/member"):
+            out += leaves(m.text, addrs, groups, seen)
+        return out
+    return [name]
+
+def scope_members(mem, scope, addrs, groups):
+    """keep only what overlaps the scope prefixes (groups are flattened if mixed)"""
+    kept, dropped = [], []
+    for m in mem:
+        if m == "any":
+            return mem, []
+        nets, _ = resolve(m, addrs, groups)
+        if nets and all(any(n.subnet_of(sc) for sc in scope) for n in nets):
+            kept.append(m); continue                    # fully in scope: keep as is
+        if nets and any(n.overlaps(sc) for n in nets for sc in scope):
+            for lf in leaves(m, addrs, groups):         # mixed group: keep matching leaves
+                ln, _ = resolve(lf, addrs, groups)
+                (kept if ln and any(n.overlaps(sc) for n in ln for sc in scope) else dropped).append(lf)
+        else:
+            dropped.append(m)
+    return kept, dropped
+
+def cmd_extract(a, src):
+    objs = load_all(src, a.dg, a.parent_dg)
+    addrs = {k: v[1] for k, v in objs["address"].items()}
+    groups = {k: v[1] for k, v in objs["address-group"].items()}
+    scope = [ipaddress.ip_network(x, strict=False) for x in a.scope]
+    need = {k: [] for k in OBJ_KINDS}
+    def want(kind, name, depth=0):
+        if name in PREDEF or name is None or depth > 20:
+            return
+        kinds = {"addr": ["address", "address-group"], "svc": ["service", "service-group"]}.get(kind, [kind])
+        for k in kinds:
+            if name in objs[k]:
+                if name not in need[k]:
+                    e = objs[k][name][1]
+                    if k == "address-group":
+                        for m in e.findall("static/member"):
+                            want("addr", m.text, depth + 1)
+                    if k == "service-group":
+                        for m in e.findall("members/member"):
+                            want("svc", m.text, depth + 1)
+                    for t in e.findall("tag/member"):
+                        want("tag", t.text, depth + 1)
+                    need[k].append(name)
+                return
+    tdg, rules_cmd, rows, raw = a.target_dg, [], [], []
+    zmap = {"ent": a.ent_zone, "other": a.other_zone}
+    for rb in ("pre-rulebase", "post-rulebase"):
+        for kind in (["security", "nat"] if a.with_nat else ["security"]):
+            for r in select(rules_of(src, a.dg, rb, kind), a):
+                name = r.get("name")
+                new_name = (a.name_prefix or "") + name
+                raw.append(ET.tostring(r, encoding="unicode"))
+                fields = {f: members(r, f) for f in ("from", "to", "source", "destination", "source-user",
+                                                      "application", "service", "category", "tag")}
+                notes = []
+                srcn, _ = resolve_list(fields["source"], addrs, groups)
+                dstn, _ = resolve_list(fields["destination"], addrs, groups)
+                s_side, d_side = side_of(srcn), side_of(dstn)
+                # --- more precise addresses on the non-ENT side (--scope)
+                if scope:
+                    for f, side in (("source", s_side), ("destination", d_side)):
+                        if side in ("other", "mixed"):
+                            kept, dropped = scope_members(fields[f], scope, addrs, groups)
+                            if kept:
+                                if dropped:
+                                    notes.append(f"{f}: removed out of scope {' '.join(dropped)}")
+                                fields[f] = kept
+                            else:
+                                notes.append(f"{f}: nothing in scope, kept as is - CHECK")
+                # --- zones for the target FW
+                for f, zf, side in (("source", "from", s_side), ("destination", "to", d_side)):
+                    if zmap.get(side):
+                        fields[zf] = zmap[side]
+                    elif a.ent_zone or a.other_zone:
+                        notes.append(f"{zf}: side '{side}' - original zone kept, CHECK")
+                for f in ("source", "destination"):
+                    for m in fields[f]:
+                        want("addr", m)
+                for m in fields["service"]:
+                    want("svc", m)
+                for m in fields["application"]:
+                    want("application-group", m)
+                for m in fields["tag"]:
+                    want("tag", m)
+                if a.tag_add:
+                    fields["tag"] = fields["tag"] + [a.tag_add]
+                base = f"set device-group {tdg} {rb} {kind} rules {q(new_name)}"
+                for nt in notes:
+                    rules_cmd.append(f"# {new_name}: {nt}")
+                order = ("from", "to", "source", "destination") + (("source-user", "application", "service", "category", "tag") if kind == "security" else ("tag",))
+                for f in order:
+                    mem = fields[f]
+                    if mem:
+                        rules_cmd.append(f"{base} {f} [ {' '.join(q(m) for m in mem)} ]")
+                if kind == "nat" and r.findtext("service"):
+                    rules_cmd.append(f"{base} service {q(r.findtext('service'))}")
+                for f in ("action", "disabled", "negate-source", "negate-destination", "log-start",
+                          "log-end", "log-setting", "rule-type"):
+                    if r.findtext(f):
+                        rules_cmd.append(f"{base} {f} {q(r.findtext(f)) if f == 'log-setting' else r.findtext(f)}")
+                desc = r.findtext("description") or ""
+                if a.chg:
+                    desc = f"{a.chg} - {desc}" if desc else a.chg
+                if desc:
+                    desc = re.sub(r'["\n\r]', " ", desc)[:1000]
+                    rules_cmd.append(f"{base} description {q(desc)}")
+                if r.findtext("profile-setting/group/member"):
+                    rules_cmd.append(f"{base} profile-setting group {q(r.findtext('profile-setting/group/member'))}")
+                elif r.find("profile-setting/profiles") is not None:
+                    rules_cmd.append(f"# {new_name}: individual security profiles - set them by hand")
+                if kind == "nat":
+                    rules_cmd.append(f"# {new_name}: NAT translation not converted - see raw.xml")
+                fs, _ = resolve_list(fields["source"], addrs, groups)
+                fd, _ = resolve_list(fields["destination"], addrs, groups)
+                rows.append({"rulebase": rb, "type": kind, "rule": new_name, "orig_rule": name,
+                             "uuid": r.get("uuid") or "", "disabled": r.findtext("disabled") or "no",
+                             "from": ",".join(fields["from"]), "to": ",".join(fields["to"]),
+                             "orig_from": ",".join(members(r, "from")), "orig_to": ",".join(members(r, "to")),
+                             "source": " ".join(fields["source"]),
+                             "source_ips": "any" if fs is None else " ".join(str(n) for n in fs),
+                             "destination": " ".join(fields["destination"]),
+                             "destination_ips": "any" if fd is None else " ".join(str(n) for n in fd),
+                             "application": " ".join(fields["application"]),
+                             "service": " ".join(fields["service"]),
+                             "action": r.findtext("action") or "", "tags": " ".join(fields["tag"]),
+                             "description": desc, "notes": " | ".join(notes)})
+    os.makedirs(a.out_dir, exist_ok=True)
+    lines = [f"# extract of {len(rows)} rules from {a.dg} -> target DG {tdg}"
+             + (f", {a.chg}" if a.chg else ""), "# ---- objects (dependency order)"]
+    if a.tag_add:
+        lines.append(f"set device-group {tdg} tag {q(a.tag_add)} color color5")
+    for k in OBJ_KINDS:
+        for n in need[k]:
+            scope_name, e = objs[k][n]
+            lines += [f"# from {scope_name}"] + obj_set(k, e, tdg)
+    lines += ["# ---- rules (appended at the bottom of the target rulebase: move them after)"] + rules_cmd
+    with open(os.path.join(a.out_dir, "set_commands.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    with open(os.path.join(a.out_dir, "rules.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["rule"], delimiter=";")
+        w.writeheader(); w.writerows(rows)
+    with open(os.path.join(a.out_dir, "raw.xml"), "w", encoding="utf-8") as f:
+        f.write("<extract>\n<rules>\n" + "\n".join(raw) + "\n</rules>\n")
+        for k in OBJ_KINDS:
+            f.write(f"<{k}>\n" + "\n".join(ET.tostring(objs[k][n][1], encoding="unicode") for n in need[k]) + f"\n</{k}>\n")
+        f.write("</extract>\n")
+    print(f"# {len(rows)} rules, " + ", ".join(f"{len(need[k])} {k}" for k in OBJ_KINDS))
+    for row in rows:
+        if row["notes"]:
+            print(f"# {row['rule']}: {row['notes']}")
+    print(f"# written: {a.out_dir}/set_commands.txt, rules.csv, raw.xml")
+
+# ---------------------------- main -------------------------------------------
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for n in ("tag", "zones", "nat224", "extract"):
+        s = sub.add_parser(n)
+        g = s.add_mutually_exclusive_group(required=True)
+        g.add_argument("--panorama"); g.add_argument("--xml-file")
+        s.add_argument("--insecure", action="store_true")
+        s.add_argument("--user", help="Panorama login: password is asked (hidden) and an API key generated")
+        s.add_argument("--dg", required=True)
+        s.add_argument("--out")
+        s.add_argument("--parent-dg", action="append", default=[],
+                       help="parent DG holding objects (auto-detected if omitted)")
+        s.add_argument("--debug", action="store_true", help="show how each object resolves")
+        if n == "tag":
+            sel = s.add_mutually_exclusive_group(required=True)
+            sel.add_argument("--ref-rule", help="reference rule")
+            sel.add_argument("--rules-file", help="rule names or UUIDs, one per line")
+            s.add_argument("--direction", default="above", choices=["above", "below"])
+            s.add_argument("--tag", required=True)
+            s.add_argument("--rulebase", default="pre-rulebase", choices=["pre-rulebase", "post-rulebase"])
+            s.add_argument("--type", default="security", choices=["security", "nat"])
+            s.add_argument("--color", default="color5")
+        else:
+            s.add_argument("--tag"); s.add_argument("--uuid-file")
+            s.add_argument("--all", action="store_true")
+        if n == "zones":
+            s.add_argument("--zone-srv", default="DMZ")
+            s.add_argument("--mode", default="logic", choices=["logic", "routing"],
+                           help="logic (default): CLD->ENT zone translation / routing: LPM calculation")
+            s.add_argument("--dmz-zone", default="DMZ"); s.add_argument("--ext-zone", default="External")
+            s.add_argument("--template", help="routing mode: read the routing from this Panorama template")
+            s.add_argument("--vr", default="FR-XLC-ENT-PR", help="virtual router in the template")
+            s.add_argument("--ignore", action="append", default=None,
+                           help="prefixes for which no zone is added (default: 10.224/13 + real XL ranges)")
+        if n == "nat224":
+            s.add_argument("--nat-map", help="extra 'real_ip,nat_ip' lines")
+            s.add_argument("--fields", default="source,destination",
+                           help="where to add the NAT IP: source,destination (EU1: destination)")
+            s.add_argument("--nat-zone", default="Internal",
+                           help="zone added next to the NAT IP if missing ('' = none, e.g. on EU1)")
+        if n == "extract":
+            s.add_argument("--out-dir", default="extract")
+            s.add_argument("--target-dg", default="TARGET_DG", help="DG name on the target Panorama")
+            s.add_argument("--with-nat", action="store_true")
+            s.add_argument("--chg", help="change number added at the start of each rule description")
+            s.add_argument("--ent-zone", nargs="+", help="target zone(s) for the ENT-PR side (servers)")
+            s.add_argument("--other-zone", nargs="+", help="target zone(s) for the other side")
+            s.add_argument("--scope", action="append", default=[],
+                           help="keep only these prefixes on the non-ENT side (repeatable), e.g. 10.80.0.0/16")
+            s.add_argument("--name-prefix", help="prefix added to rule names on the target")
+            s.add_argument("--tag-add", help="extra tag added to every exported rule")
+    a = p.parse_args()
+    if a.cmd == "zones" and a.ignore is None:
+        # XL real ranges (NATed or not routed by ENT): never add a zone because of them
+        a.ignore = ["10.224.0.0/13", "10.245.48.0/24", "172.17.0.0/16", "172.18.128.0/20",
+                    "172.23.128.0/20", "172.23.192.0/20", "172.24.0.0/16", "172.25.128.0/20",
+                    "172.28.124.0/24", "172.28.128.0/20", "172.28.192.0/20", "172.29.56.0/23",
+                    "172.29.88.0/23", "172.29.116.0/23", "172.29.136.0/23",
+                    "193.195.180.206/32", "209.201.128.0/17"]
+    if a.cmd != "tag" and not (a.tag or a.uuid_file or a.all):
+        p.error("give --tag and/or --uuid-file, or --all")
+    src = Source(a)
+    if not a.parent_dg:
+        a.parent_dg = auto_parents(src, a.dg)
+        if a.parent_dg:
+            print(f"# parent DGs detected: {' > '.join(a.parent_dg)}")
+    {"tag": cmd_tag, "zones": cmd_zones, "nat224": cmd_nat224, "extract": cmd_extract}[a.cmd](a, src)
+    if a.cmd != "tag":
+        warn_missing(a)
+
+if __name__ == "__main__":
+    main()
