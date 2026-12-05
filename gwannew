@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""
+gwan_new.py - CHG1817626: generate on AMER (AXA-XL-External) ONLY the GWAN-XL rules of
+FR-XLC-ENT-PR that are NOT yet on AMER (no rule GWAN-<name> in the target DG).
+Prints commands only. Output: gwan_AXA-XL-External_new.txt (+ _new_report.csv, _new_rollback.txt)
+Needs gwan_tool.py and xlc_merge_tools.py in the same folder.
+
+Run:  python3 gwan_new.py --user aelhijazi
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gwan_tool
+
+FIXED = ["--panorama", "panorama-se.mgmt.axa-tech.intraxa",
+         "--target-panorama", "panorama-amer.mgmt.axa-tech.intraxa",
+         "--dg", "FR-XLC-ENT-PR", "--tag", "GWAN-XL", "--target-tag", "GWAN-XL",
+         "--target-dg", "AXA-XL-External", "--template", "AMDC-FWF-SHARED", "--vr", "AXA-XL-External",
+         "--chg", "CHG1817626", "--only-new", "--out-suffix", "_new"]
+sys.argv = [sys.argv[0]] + FIXED + sys.argv[1:]          # extra args (e.g. --user, --src-xml) appended
+gwan_tool.main()
