@@ -1,1 +1,623 @@
-( ( addr.src in 10.224.0.0/13 ) and ( ( addr.dst in 10.107.60.0/26 ) or ( addr.dst in 10.38.45.0/24 ) or ( addr.dst in 10.39.216.0/24 ) or ( addr.dst in 10.143.0.0/20 ) or ( addr.dst in 10.143.192.0/23 ) or ( addr.dst in 10.205.16.0/20 ) or ( addr.dst in 10.205.32.0/20 ) ) ) or ( ( addr.dst in 10.224.0.0/13 ) and ( ( addr.src in 10.107.60.0/26 ) or ( addr.src in 10.38.45.0/24 ) or ( addr.src in 10.39.216.0/24 ) or ( addr.src in 10.143.0.0/20 ) or ( addr.src in 10.143.192.0/23 ) or ( addr.src in 10.205.16.0/20 ) or ( addr.src in 10.205.32.0/20 ) ) )
+
+[lin_ops@dekow01a203683 XL_migraiton_CLD]$
+[lin_ops@dekow01a203683 XL_migraiton_CLD]$ ls
+cmd_nat224_FR-XLC-ENT-PR.txt  eu1_nat_gen.py      eu1_uuids.txt  extract_gwan    __pycache__  xlc_merge_tools.py
+cmd_tag_FR-XLC-ENT-PR.txt     eu1_nat_XL-EU1.txt  extract_EU1    gwan_uuids.txt  ruleuid.txt
+[lin_ops@dekow01a203683 XL_migraiton_CLD]$ cd extract_EU1
+[lin_ops@dekow01a203683 extract_EU1]$
+[lin_ops@dekow01a203683 extract_EU1]$
+[lin_ops@dekow01a203683 extract_EU1]$
+[lin_ops@dekow01a203683 extract_EU1]$ ls -rtl
+total 100
+-rw-------. 1 lin_ops scripting 36729 Dec  5 06:07 set_commands.txt
+-rw-------. 1 lin_ops scripting  6768 Dec  5 06:07 rules.csv
+-rw-------. 1 lin_ops scripting 55312 Dec  5 06:07 raw.xml
+[lin_ops@dekow01a203683 extract_EU1]$ cat set_commands.txt
+# extract of 7 rules from XL-EU1 - replace TARGET_DG by the target DG
+# ---- objects (dependency order)
+# from XL-EU1
+set device-group TARGET_DG tag "CSM_FW_ACL_" color color2
+# from AXA-XL
+set device-group TARGET_DG tag "ANYCAST-DNS-EIP" color color1
+# from AXA-XL
+set device-group TARGET_DG tag "DDI-EIP" color color26
+# from AXA-XL
+set device-group TARGET_DG tag "well-known"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.118.128.0-m18" ip-netmask 10.118.128.0/18
+set device-group TARGET_DG address "axa_10.118.128.0-m18" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.118.192.0-m18" ip-netmask 10.118.192.0/18
+set device-group TARGET_DG address "axa_10.118.192.0-m18" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.224.0.0-m13" ip-netmask 10.224.0.0/13
+set device-group TARGET_DG address "axa_10.224.0.0-m13" description "Created by PanoramaBro"
+# from XL-Legacy
+set device-group TARGET_DG address "LHR_CAG_Inside_Network" ip-netmask 172.25.31.0/24
+set device-group TARGET_DG address "LHR_CAG_Inside_Network" description "CS0765356"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.32.0-m20" ip-netmask 10.80.32.0/20
+set device-group TARGET_DG address "axa_10.80.32.0-m20" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.47.208.0-m28" ip-netmask 10.47.208.0/28
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.47.209.0-m28" ip-netmask 10.47.209.0/28
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.72.224.0-m19" ip-netmask 10.72.224.0/19
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.107.3.0-m24" ip-netmask 10.107.3.0/24
+# from AXA-XL
+set device-group TARGET_DG address "net_10.80.244.0_mask_23" ip-netmask 10.80.244.0/23
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.179.0-m24" ip-netmask 10.80.179.0/24
+set device-group TARGET_DG address "axa_10.80.179.0-m24" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.195.0-m24" ip-netmask 10.80.195.0/24
+set device-group TARGET_DG address "axa_10.80.195.0-m24" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.230.0-m24" ip-netmask 10.80.230.0/24
+set device-group TARGET_DG address "axa_10.80.230.0-m24" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.112.0-m24" ip-netmask 10.80.112.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.235.0-m24" ip-netmask 10.80.235.0/24
+set device-group TARGET_DG address "axa_10.80.235.0-m24" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.81.206.0-m24" ip-netmask 10.81.206.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.67.189.0-m24" ip-netmask 10.67.189.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.67.100.0-m24" ip-netmask 10.67.100.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.199.0-m24" ip-netmask 10.80.199.0/24
+set device-group TARGET_DG address "axa_10.80.199.0-m24" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.160.0-m20" ip-netmask 10.80.160.0/20
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.115.0-m24" ip-netmask 10.80.115.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.80.208.0-m20" ip-netmask 10.80.208.0/20
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.67.213.0-m24" ip-netmask 10.67.213.0/24
+# from AXA-XL
+set device-group TARGET_DG address "net_10.80.176.0_mask_24" ip-netmask 10.80.176.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.81.194.0-m24" ip-netmask 10.81.194.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.73.0.0-m16" ip-netmask 10.73.0.0/16
+# from AXA-XL
+set device-group TARGET_DG address "net.usa_10.76.0.0-m16" ip-netmask 10.76.0.0/16
+set device-group TARGET_DG address "net.usa_10.76.0.0-m16" description "USA at NADC"
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.247.0.0-m17" ip-netmask 10.247.0.0/17
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.0.0.0-m15" ip-netmask 10.0.0.0/15
+set device-group TARGET_DG address "axa_10.0.0.0-m15" description "Created by PanoramaBro"
+# from AXA-XL
+set device-group TARGET_DG address "am.xl.vpn.users_10.119.0.0-m19" ip-netmask 10.119.0.0/19
+# from AXA-XL
+set device-group TARGET_DG address "azure_100.112.0.0-m14" ip-netmask 100.112.0.0/14
+# from AXA-XL
+set device-group TARGET_DG address "aws_100.116.0.0-m14" ip-netmask 100.116.0.0/14
+# from AXA-XL
+set device-group TARGET_DG address "azure_100.120.0.0-m14" ip-netmask 100.120.0.0/14
+# from AXA-XL
+set device-group TARGET_DG address "aws_100.124.0.0-m14" ip-netmask 100.124.0.0/14
+# from AXA-XL
+set device-group TARGET_DG address "azure_100.88.0.0-m14" ip-netmask 100.88.0.0/14
+# from AXA-XL
+set device-group TARGET_DG address "azure_100.80.0.0-m13" ip-netmask 100.80.0.0/13
+# from AXA-XL
+set device-group TARGET_DG address "aws_100.92.0.0-m14" ip-netmask 100.92.0.0/14
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.107.60.0-m24" ip-netmask 10.107.60.0/24
+# from AXA-XL
+set device-group TARGET_DG address "axa.dns_anycast_10.34.0.1" ip-netmask 10.34.0.1
+set device-group TARGET_DG address "axa.dns_anycast_10.34.0.1" tag [ "ANYCAST-DNS-EIP" "DDI-EIP" "well-known" ]
+# from AXA-XL
+set device-group TARGET_DG address "axa.dns_anycast_10.34.1.1" ip-netmask 10.34.1.1
+set device-group TARGET_DG address "axa.dns_anycast_10.34.1.1" tag [ "ANYCAST-DNS-EIP" "DDI-EIP" "well-known" ]
+# from AXA-XL
+set device-group TARGET_DG address "axa_10.142.0.0-m15" ip-netmask 10.142.0.0/15
+# from XL-Legacy
+set device-group TARGET_DG address "axa_172.25.0.0-m24" ip-netmask 172.25.0.0/24
+# from AXA-XL
+set device-group TARGET_DG address "N-10.0.0.0_8" ip-netmask 10.0.0.0/8
+set device-group TARGET_DG address "N-10.0.0.0_8" description "RFC1918 Private Class A"
+# from XL-EU1
+set device-group TARGET_DG address "ext_100.64.0.0-m11" ip-netmask 100.64.0.0/11
+# from XL-EU1
+set device-group TARGET_DG address "axa_172.31.107.0-m24" ip-netmask 172.31.107.0/24
+# from XL-EU1
+set device-group TARGET_DG address "axa_172.28.33.0-m24" ip-netmask 172.28.33.0/24
+# from XL-EU1
+set device-group TARGET_DG address "nesd.vip_172.20.190.0-m24" ip-netmask 172.20.190.0/24
+# from XL-EU1
+set device-group TARGET_DG address "axa_172.20.112.0-m24" ip-netmask 172.20.112.0/24
+# from XL-EU1
+set device-group TARGET_DG address "azure_100.107.0.0-m16" ip-netmask 100.107.0.0/16
+# from AXA-XL
+set device-group TARGET_DG address "N-172.16.0.0_12" ip-netmask 172.16.0.0/12
+set device-group TARGET_DG address "N-172.16.0.0_12" description "RFC1918 Private Class B"
+# from AXA-XL
+set device-group TARGET_DG address-group "AXAXL_Branch_DC_Server_Nets" static [ "axa_10.47.208.0-m28" "axa_10.47.209.0-m28" "axa_10.72.224.0-m19" "axa_10.107.3.0-m24" "net_10.80.244.0_mask_23" "axa_10.80.32.0-m20" "axa_10.80.179.0-m24" "axa_10.80.195.0-m24" "axa_10.80.230.0-m24" "axa_10.80.112.0-m24" "axa_10.80.235.0-m24" "axa_10.81.206.0-m24" "axa_10.67.189.0-m24" "axa_10.67.100.0-m24" "axa_10.80.199.0-m24" "axa_10.80.160.0-m20" "axa_10.80.115.0-m24" "axa_10.80.208.0-m20" "axa_10.67.213.0-m24" "net_10.80.176.0_mask_24" "axa_10.81.194.0-m24" "axa_10.73.0.0-m16" "net.usa_10.76.0.0-m16" "axa_10.247.0.0-m17" "axa_10.224.0.0-m13" "axa_10.0.0.0-m15" "axa_10.118.128.0-m18" "axa_10.118.192.0-m18" "am.xl.vpn.users_10.119.0.0-m19" "azure_100.112.0.0-m14" "aws_100.116.0.0-m14" "azure_100.120.0.0-m14" "aws_100.124.0.0-m14" "azure_100.88.0.0-m14" "azure_100.80.0.0-m13" "aws_100.92.0.0-m14" "axa_10.107.60.0-m24" "axa.dns_anycast_10.34.0.1" "axa.dns_anycast_10.34.1.1" "axa_10.142.0.0-m15" ]
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5985" protocol tcp port 5985
+# from AXA-XL
+set device-group TARGET_DG service "domain-udp" protocol udp port 53
+set device-group TARGET_DG service "domain-udp" description "Domain Name System Queries"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.49670" protocol tcp port 49670
+# from AXA-XL
+set device-group TARGET_DG service "Remote_Desktop_Protocol" protocol tcp port 3389
+set device-group TARGET_DG service "Remote_Desktop_Protocol" description "Microsoft RDP"
+# from AXA-XL
+set device-group TARGET_DG service "TCP-135" protocol tcp port 135
+set device-group TARGET_DG service "TCP-135" description "RPC Endpoint Mapper"
+# from AXA-XL
+set device-group TARGET_DG service "ldap_udp" protocol udp port 389
+set device-group TARGET_DG service "ldap_udp" description "LDAP udp service"
+# from AXA-XL
+set device-group TARGET_DG service "Kerberos_v5_TCP" protocol tcp port 88
+set device-group TARGET_DG service "Kerberos_v5_TCP" description "Kerberos authentication protocol (version 5)"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1777" protocol tcp port 1777
+# from XL-Legacy
+set device-group TARGET_DG service "netbios-ns" protocol udp port 137
+# from AXA-XL
+set device-group TARGET_DG service "TCP-8080" protocol tcp port 8080
+# from AXA-XL
+set device-group TARGET_DG service "nbsession" protocol tcp port 139
+set device-group TARGET_DG service "nbsession" description "NetBios Session Service"
+# from XL-EU1
+set device-group TARGET_DG service "10540-tcp" protocol tcp port 10540
+# from AXA-XL
+set device-group TARGET_DG service "tcp.900" protocol tcp port 900
+# from XL-EU1
+set device-group TARGET_DG service "6514-tcp" protocol tcp port 6514
+# from AXA-XL
+set device-group TARGET_DG service "tcp.49673" protocol tcp port 49673
+# from XL-EU1
+set device-group TARGET_DG service "https" protocol tcp port 443
+# from AXA-XL
+set device-group TARGET_DG service "http" protocol tcp port 80
+set device-group TARGET_DG service "http" description "Hypertext Transfer Protocol"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.9080" protocol tcp port 9080
+# from AXA-XL
+set device-group TARGET_DG service "ntp-udp" protocol udp port 123
+set device-group TARGET_DG service "ntp-udp" description "Network Time Protocol (UDP)"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.2598" protocol tcp port 2598
+# from XL-EU1
+set device-group TARGET_DG service "ldap" protocol tcp port 389
+# from AXA-XL
+set device-group TARGET_DG service "domain-tcp" protocol tcp port 53
+set device-group TARGET_DG service "domain-tcp" description "Domain Name System Download"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.51000" protocol tcp port 51000
+# from AXA-XL
+set device-group TARGET_DG service "udp.500" protocol udp port 500
+# from AXA-XL
+set device-group TARGET_DG service "tcp.9476" protocol tcp port 9476
+# from AXA-XL
+set device-group TARGET_DG service "tcp.62388" protocol tcp port 62388
+# from AXA-XL
+set device-group TARGET_DG service "tcp.55000" protocol tcp port 55000
+# from AXA-XL
+set device-group TARGET_DG service "tcp.6005" protocol tcp port 6005
+# from AXA-XL
+set device-group TARGET_DG service "microsoft-ds" protocol tcp port 445
+set device-group TARGET_DG service "microsoft-ds" description "Microsoft CIFS over TCP"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.11104" protocol tcp port 11104
+# from AXA-XL
+set device-group TARGET_DG service "tcp.9471" protocol tcp port 9471
+# from AXA-XL
+set device-group TARGET_DG service "TCP-8531" protocol tcp port 8531
+# from AXA-XL
+set device-group TARGET_DG service "tcp.448" protocol tcp port 448
+# from AXA-XL
+set device-group TARGET_DG service "tcp.52848" protocol tcp port 52848
+# from AXA-XL
+set device-group TARGET_DG service "UDP-443" protocol udp port 443
+set device-group TARGET_DG service "UDP-443" description "Secure QUIC"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.8671" protocol tcp port 8671
+# from XL-EU1
+set device-group TARGET_DG service "9999-tcp" protocol tcp port 9999
+# from AXA-XL
+set device-group TARGET_DG service "tcp.3165" protocol tcp port 3165
+# from AXA-XL
+set device-group TARGET_DG service "tcp.8305" protocol tcp port 8305
+# from AXA-XL
+set device-group TARGET_DG service "tcp.50420" protocol tcp port 50420
+# from AXA-XL
+set device-group TARGET_DG service "tcp.449" protocol tcp port 449
+# from AXA-XL
+set device-group TARGET_DG service "tcp.4353" protocol tcp port 4353
+# from AXA-XL
+set device-group TARGET_DG service "tcp.49674" protocol tcp port 49674
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1433" protocol tcp port 1433
+# from AXA-XL
+set device-group TARGET_DG service "udp.50002" protocol udp port 50002
+# from XL-EU1
+set device-group TARGET_DG service "ssh" protocol tcp port 22
+# from AXA-XL
+set device-group TARGET_DG service "tcp.8093" protocol tcp port 8093
+# from AXA-XL
+set device-group TARGET_DG service "udp.161" protocol udp port 161
+# from AXA-XL
+set device-group TARGET_DG service "TCP-30000" protocol tcp port 30000
+set device-group TARGET_DG service "TCP-30000" description "SQL"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.6379" protocol tcp port 6379
+# from AXA-XL
+set device-group TARGET_DG service "udp.59646" protocol udp port 59646
+# from AXA-XL
+set device-group TARGET_DG service "udp.69" protocol udp port 69
+# from AXA-XL
+set device-group TARGET_DG service "udp.59470" protocol udp port 59470
+# from AXA-XL
+set device-group TARGET_DG service "tcp.7609" protocol tcp port 7609
+# from AXA-XL
+set device-group TARGET_DG service "tcp.8403" protocol tcp port 8403
+# from AXA-XL
+set device-group TARGET_DG service "udp.162" protocol udp port 162
+# from AXA-XL
+set device-group TARGET_DG service "TCP-8443" protocol tcp port 8443
+# from AXA-XL
+set device-group TARGET_DG service "tcp.30010" protocol tcp port 30010
+# from AXA-XL
+set device-group TARGET_DG service "udp.13878" protocol udp port 13878
+# from AXA-XL
+set device-group TARGET_DG service "udp.11825" protocol udp port 11825
+# from AXA-XL
+set device-group TARGET_DG service "tcp.9443" protocol tcp port 9443
+# from AXA-XL
+set device-group TARGET_DG service "udp.59269" protocol udp port 59269
+# from AXA-XL
+set device-group TARGET_DG service "tcp.3003" protocol tcp port 3003
+# from AXA-XL
+set device-group TARGET_DG service "udp.59092" protocol udp port 59092
+# from AXA-XL
+set device-group TARGET_DG service "tcp.500" protocol tcp port 500
+# from AXA-XL
+set device-group TARGET_DG service "tcp.514" protocol tcp port 514
+# from AXA-XL
+set device-group TARGET_DG service "tcp.902" protocol tcp port 902
+# from XL-EU1
+set device-group TARGET_DG service "992-tcp" protocol tcp port 992
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1700" protocol tcp port 1700
+# from XL-EU1
+set device-group TARGET_DG service "1812-tcp" protocol tcp port 1812
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1900" protocol tcp port 1900
+# from AXA-XL
+set device-group TARGET_DG service "tcp.2383" protocol tcp port 2383
+# from AXA-XL
+set device-group TARGET_DG service "tcp.3268" protocol tcp port 3268
+# from AXA-XL
+set device-group TARGET_DG service "tcp.3799" protocol tcp port 3799
+# from AXA-XL
+set device-group TARGET_DG service "tcp.4780" protocol tcp port 4780
+# from XL-EU1
+set device-group TARGET_DG service "5000-tcp" protocol tcp port 5000
+# from XL-EU1
+set device-group TARGET_DG service "tcp_sip" protocol tcp port 5060
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5101" protocol tcp port 5101
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5250" protocol tcp port 5250
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5353" protocol tcp port 5353
+# from AXA-XL
+set device-group TARGET_DG service "tcp.6015" protocol tcp port 6015
+# from AXA-XL
+set device-group TARGET_DG service "tcp.6017" protocol tcp port 6017
+# from AXA-XL
+set device-group TARGET_DG service "tcp.6019" protocol tcp port 6019
+# from AXA-XL
+set device-group TARGET_DG service "tcp.6022-6027" protocol tcp port 6022-6027
+# from AXA-XL
+set device-group TARGET_DG service "tcp.8008" protocol tcp port 8008
+# from AXA-XL
+set device-group TARGET_DG service "TCP-8530" protocol tcp port 8530
+# from AXA-XL
+set device-group TARGET_DG service "tcp.9001" protocol tcp port 9001
+# from XL-EU1
+set device-group TARGET_DG service "9100-tcp" protocol tcp port 9100
+# from AXA-XL
+set device-group TARGET_DG service "tcp.9389" protocol tcp port 9389
+# from AXA-XL
+set device-group TARGET_DG service "tcp.9475" protocol tcp port 9475
+# from AXA-XL
+set device-group TARGET_DG service "tcp.10123" protocol tcp port 10123
+# from XL-EU1
+set device-group TARGET_DG service "11-tcp" protocol tcp port 11
+# from XL-EU1
+set device-group TARGET_DG service "daytime" protocol tcp port 13
+# from XL-EU1
+set device-group TARGET_DG service "17-tcp" protocol tcp port 17
+# from XL-EU1
+set device-group TARGET_DG service "chargen" protocol tcp port 19
+# from AXA-XL
+set device-group TARGET_DG service "tcp.20" protocol tcp port 20
+# from AXA-XL
+set device-group TARGET_DG service "tcp.25" protocol tcp port 25
+# from AXA-XL
+set device-group TARGET_DG service "tcp.26" protocol tcp port 26
+# from XL-EU1
+set device-group TARGET_DG service "37-tcp" protocol tcp port 37
+# from XL-EU1
+set device-group TARGET_DG service "42-tcp" protocol tcp port 42
+# from XL-EU1
+set device-group TARGET_DG service "67-tcp" protocol tcp port 67
+# from XL-EU1
+set device-group TARGET_DG service "68-tcp" protocol tcp port 68
+# from AXA-XL
+set device-group TARGET_DG service "tcp.69" protocol tcp port 69
+# from AXA-XL
+set device-group TARGET_DG service "tcp.79" protocol tcp port 79
+# from AXA-XL
+set device-group TARGET_DG service "tcp.81" protocol tcp port 81
+# from XL-EU1
+set device-group TARGET_DG service "98-tcp" protocol tcp port 98
+# from AXA-XL
+set device-group TARGET_DG service "tcp.106" protocol tcp port 106
+# from XL-EU1
+set device-group TARGET_DG service "pop2" protocol tcp port 109
+# from XL-Legacy
+set device-group TARGET_DG service "pop3" protocol tcp port 110
+# from XL-Legacy
+set device-group TARGET_DG service "tcp_sunrpc" protocol tcp port 111
+# from AXA-XL
+set device-group TARGET_DG service "tcp.113" protocol tcp port 113
+# from AXA-XL
+set device-group TARGET_DG service "tcp.115" protocol tcp port 115
+# from AXA-XL
+set device-group TARGET_DG service "tcp.119" protocol tcp port 119
+# from AXA-XL
+set device-group TARGET_DG service "ntp-tcp" protocol tcp port 123
+set device-group TARGET_DG service "ntp-tcp" description "Network Time Protocol (TCP)"
+# from AXA-XL
+set device-group TARGET_DG service "tcp.143" protocol tcp port 143
+# from AXA-XL
+set device-group TARGET_DG service "tcp.144" protocol tcp port 144
+# from XL-EU1
+set device-group TARGET_DG service "161-tcp" protocol tcp port 161
+# from XL-EU1
+set device-group TARGET_DG service "162-tcp" protocol tcp port 162
+# from AXA-XL
+set device-group TARGET_DG service "tcp.199" protocol tcp port 199
+# from XL-EU1
+set device-group TARGET_DG service "220-tcp" protocol tcp port 220
+# from XL-EU1
+set device-group TARGET_DG service "264-tcp" protocol tcp port 264
+# from AXA-XL
+set device-group TARGET_DG service "tcp.427" protocol tcp port 427
+# from AXA-XL
+set device-group TARGET_DG service "tcp.444" protocol tcp port 444
+# from AXA-XL
+set device-group TARGET_DG service "tcp.446" protocol tcp port 446
+# from AXA-XL
+set device-group TARGET_DG service "465-tcp" protocol tcp port 465
+# from AXA-XL
+set device-group TARGET_DG service "tcp.513" protocol tcp port 513
+# from XL-EU1
+set device-group TARGET_DG service "lpd" protocol tcp port 515
+# from AXA-XL
+set device-group TARGET_DG service "tcp.543" protocol tcp port 543
+# from AXA-XL
+set device-group TARGET_DG service "tcp.544" protocol tcp port 544
+# from AXA-XL
+set device-group TARGET_DG service "tcp.548" protocol tcp port 548
+# from AXA-XL
+set device-group TARGET_DG service "tcp.554" protocol tcp port 554
+# from AXA-XL
+set device-group TARGET_DG service "tcp.587" protocol tcp port 587
+# from AXA-XL
+set device-group TARGET_DG service "tcp.631" protocol tcp port 631
+# from AXA-XL
+set device-group TARGET_DG service "tcp.646" protocol tcp port 646
+# from AXA-XL
+set device-group TARGET_DG service "tcp.873" protocol tcp port 873
+# from XL-EU1
+set device-group TARGET_DG service "990-tcp" protocol tcp port 990
+# from AXA-XL
+set device-group TARGET_DG service "tcp.993" protocol tcp port 993
+# from AXA-XL
+set device-group TARGET_DG service "tcp.995" protocol tcp port 995
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1025" protocol tcp port 1025
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1026" protocol tcp port 1026
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1027" protocol tcp port 1027
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1028" protocol tcp port 1028
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1029" protocol tcp port 1029
+# from AXA-XL
+set device-group TARGET_DG service "TCP-1080" protocol tcp port 1080
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1110" protocol tcp port 1110
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1433-1437" protocol tcp port 1433-1437
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1688" protocol tcp port 1688
+# from XL-EU1
+set device-group TARGET_DG service "h323" protocol tcp port 1720
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1723" protocol tcp port 1723
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1755" protocol tcp port 1755
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1767" protocol tcp port 1767
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1769" protocol tcp port 1769
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1781" protocol tcp port 1781
+# from AXA-XL
+set device-group TARGET_DG service "tcp.1887" protocol tcp port 1887
+# from AXA-XL
+set device-group TARGET_DG service "tcp.2000" protocol tcp port 2000
+# from AXA-XL
+set device-group TARGET_DG service "TCP-2001" protocol tcp port 2001
+# from AXA-XL
+set device-group TARGET_DG service "tcp.2022" protocol tcp port 2022
+# from AXA-XL
+set device-group TARGET_DG service "tcp.2049" protocol tcp port 2049
+# from AXA-XL
+set device-group TARGET_DG service "tcp.2121" protocol tcp port 2121
+# from AXA-XL
+set device-group TARGET_DG service "tcp.2717" protocol tcp port 2717
+# from AXA-XL
+set device-group TARGET_DG service "tcp.3000" protocol tcp port 3000
+# from XL-EU1
+set device-group TARGET_DG service "3128-tcp" protocol tcp port 3128
+# from XL-EU1
+set device-group TARGET_DG service "3306-tcp" protocol tcp port 3306
+# from AXA-XL
+set device-group TARGET_DG service "tcp.3986" protocol tcp port 3986
+# from AXA-XL
+set device-group TARGET_DG service "tcp.4899" protocol tcp port 4899
+# from AXA-XL
+set device-group TARGET_DG service "tcp.4972" protocol tcp port 4972
+# from AXA-XL
+set device-group TARGET_DG service "tcp.4974" protocol tcp port 4974
+# from AXA-XL
+set device-group TARGET_DG service "tcp.4993" protocol tcp port 4993
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5009" protocol tcp port 5009
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5051" protocol tcp port 5051
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5190" protocol tcp port 5190
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5357" protocol tcp port 5357
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5432" protocol tcp port 5432
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5631" protocol tcp port 5631
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5666" protocol tcp port 5666
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5800" protocol tcp port 5800
+# from AXA-XL
+set device-group TARGET_DG service "tcp.5900" protocol tcp port 5900
+# from AXA-XL
+set device-group TARGET_DG service "TCP-5986" protocol tcp port 5986
+# ---- rules (appended at the bottom of the target rulebase: move them after)
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" from [ "Internal" "Internal_3848" "Internal_96" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" to [ "DMZ" "DMZ_23" "DMZ_31" "DMZ_34" "DMZ_3551" "DMZ_3552" "DMZ_3597" "External" "External_3828" "External_3829" "External_3831" "Internal" "Internal_96" "Internal_3826" "Internal_3827" "Internal_3849" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" source [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" destination [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" source-user [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" application [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" service [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" category [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" tag [ "CSM_FW_ACL_" ]
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" action allow
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" log-start no
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" log-end yes
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" log-setting "default"
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" description "frequency:unknown
+rule-id 268468283: L7 RULE: LHR_SDWAN_IN"
+set device-group TARGET_DG pre-rulebase security rules "3592c7ad-7a4d-4a61-988b-0123444dc4f8" profile-setting group "AXA External SP Out"
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" from [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" to [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" source [ "axa_10.118.128.0-m18" "axa_10.118.192.0-m18" "axa_10.224.0.0-m13" "LHR_CAG_Inside_Network" "axa_10.80.32.0-m20" ]
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" destination [ "AXAXL_Branch_DC_Server_Nets" ]
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" application [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" service [ "tcp.5985" "domain-udp" "tcp.49670" "Remote_Desktop_Protocol" "TCP-135" "ldap_udp" "Kerberos_v5_TCP" "tcp.1777" "netbios-ns" "TCP-8080" "nbsession" "10540-tcp" "tcp.900" "6514-tcp" "tcp.49673" "https" "http" "tcp.9080" "ntp-udp" "tcp.2598" "ldap" "domain-tcp" "tcp.51000" "udp.500" "tcp.9476" "tcp.62388" "tcp.55000" "tcp.6005" "microsoft-ds" "tcp.11104" "tcp.9471" "TCP-8531" ]
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" action allow
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" log-setting "default"
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" description "frequency:yearly req:melanie.rands@axa.com
+RITM10978603 AXL - DC Exit - ATLAS-AXA XL's Cloud Migration (Legacy)"
+set device-group TARGET_DG pre-rulebase security rules "cb6dd5b5-dc57-4adf-a146-364cf9a17f4c" profile-setting group "AXA External SP In"
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" from [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" to [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" source [ "axa_10.118.128.0-m18" "axa_10.118.192.0-m18" "axa_10.224.0.0-m13" "LHR_CAG_Inside_Network" "axa_10.80.32.0-m20" ]
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" destination [ "AXAXL_Branch_DC_Server_Nets" ]
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" application [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" service [ "tcp.448" "tcp.52848" "UDP-443" "tcp.8671" "9999-tcp" "tcp.3165" "tcp.8305" "tcp.50420" "tcp.449" "tcp.4353" "tcp.49674" "tcp.1433" "udp.50002" "ssh" "tcp.8093" "udp.161" "TCP-30000" "tcp.6379" "udp.59646" "udp.69" "udp.59470" "tcp.7609" "tcp.8403" "udp.162" "TCP-8443" "tcp.30010" "udp.13878" "udp.11825" "tcp.9443" "udp.59269" "tcp.3003" "udp.59092" ]
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" action allow
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" log-setting "default"
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" description "frequency:yearly req:melanie.rands@axa.com
+RITM10978603 AXL - DC Exit - ATLAS-AXA XL's Cloud Migration (Legacy)"
+set device-group TARGET_DG pre-rulebase security rules "228fe6a8-3388-415e-b994-7d566de4d547" profile-setting group "AXA External SP In"
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" from [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" to [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" source [ "axa_172.25.0.0-m24" "axa_10.118.128.0-m18" "axa_10.118.192.0-m18" "axa_10.224.0.0-m13" "LHR_CAG_Inside_Network" "axa_10.80.32.0-m20" ]
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" destination [ "N-10.0.0.0_8" "ext_100.64.0.0-m11" "azure_100.112.0.0-m14" "aws_100.116.0.0-m14" "azure_100.120.0.0-m14" "aws_100.124.0.0-m14" "axa_172.31.107.0-m24" "axa_172.28.33.0-m24" "nesd.vip_172.20.190.0-m24" "axa_172.20.112.0-m24" ]
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" application [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" service [ "ldap" "https" "microsoft-ds" "tcp.500" "tcp.514" "tcp.902" "992-tcp" "tcp.1700" "1812-tcp" "tcp.1900" "tcp.2383" "tcp.3268" "Remote_Desktop_Protocol" "tcp.3799" "tcp.4353" "tcp.4780" "5000-tcp" "tcp_sip" "tcp.5101" "tcp.5250" "tcp.5353" "tcp.6015" "tcp.6017" "tcp.6019" "tcp.6022-6027" "tcp.8008" "tcp.8305" "TCP-8530" "tcp.9001" "9100-tcp" "tcp.9389" "tcp.9475" "tcp.9476" "tcp.10123" ]
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" action allow
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" log-setting "default"
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" description "frequency:yearly req:melanie.rands@axa.com
+AXL - DC Exit - ATLAS-AXA XL's Cloud Migration (Legacy)
+RITM11085127"
+set device-group TARGET_DG pre-rulebase security rules "6cf2adbe-9c03-4e49-8b66-8303904dab83" profile-setting group "AXA External SP In"
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" from [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" to [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" source [ "axa_172.25.0.0-m24" "axa_10.118.128.0-m18" "axa_10.118.192.0-m18" "axa_10.224.0.0-m13" "LHR_CAG_Inside_Network" "axa_10.80.32.0-m20" ]
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" destination [ "N-10.0.0.0_8" "ext_100.64.0.0-m11" "azure_100.107.0.0-m16" "azure_100.112.0.0-m14" "aws_100.116.0.0-m14" "azure_100.120.0.0-m14" "aws_100.124.0.0-m14" "N-172.16.0.0_12" ]
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" application [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" service [ "11-tcp" "daytime" "17-tcp" "chargen" "tcp.20" "ssh" "tcp.25" "tcp.26" "37-tcp" "42-tcp" "domain-tcp" "67-tcp" "68-tcp" "tcp.69" "tcp.79" "http" "tcp.81" "Kerberos_v5_TCP" "98-tcp" "tcp.106" "pop2" "pop3" "tcp_sunrpc" "tcp.113" "tcp.115" "tcp.119" "ntp-tcp" "tcp.143" "tcp.144" "161-tcp" "162-tcp" "tcp.199" "220-tcp" "264-tcp" "tcp.427" "https" "tcp.444" "tcp.446" "465-tcp" "tcp.513" "lpd" "tcp.543" "tcp.544" "tcp.548" "tcp.554" ]
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" action allow
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" log-setting "default"
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" description "frequency:yearly req:melanie.rands@axa.com
+MTSB
+RITM11196872"
+set device-group TARGET_DG pre-rulebase security rules "c611956d-e1ec-481c-832a-b8c98cb3fc7c" profile-setting group "AXA External SP In"
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" from [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" to [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" source [ "axa_172.25.0.0-m24" "axa_10.118.128.0-m18" "axa_10.118.192.0-m18" "axa_10.224.0.0-m13" "LHR_CAG_Inside_Network" "axa_10.80.32.0-m20" ]
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" destination [ "N-10.0.0.0_8" "ext_100.64.0.0-m11" "azure_100.107.0.0-m16" "azure_100.112.0.0-m14" "aws_100.116.0.0-m14" "azure_100.120.0.0-m14" "aws_100.124.0.0-m14" "N-172.16.0.0_12" ]
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" application [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" service [ "tcp.587" "tcp.631" "tcp.646" "tcp.873" "990-tcp" "tcp.993" "tcp.995" "tcp.1025" "tcp.1026" "tcp.1027" "tcp.1028" "tcp.1029" "TCP-1080" "tcp.1110" "tcp.1433-1437" "tcp.1688" "h323" "tcp.1723" "tcp.1755" "tcp.1767" "tcp.1769" "tcp.1781" "tcp.1887" "tcp.2000" "TCP-2001" "tcp.2022" "tcp.2049" "tcp.2121" "tcp.2717" "tcp.3000" "3128-tcp" "3306-tcp" "tcp.3986" "tcp.4899" "tcp.4972" "tcp.4974" "tcp.4993" "tcp.5009" "tcp.5051" "tcp.5190" "tcp.5357" "tcp.5432" "tcp.5631" "tcp.5666" "tcp.5800" "tcp.5900" "tcp.5985" "TCP-5986" ]
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" action allow
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" log-setting "default"
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" description "frequency:yearly req:melanie.rands@axa.com
+MTSB
+RITM11196872"
+set device-group TARGET_DG pre-rulebase security rules "37708e12-9e05-4030-b071-5b98f76bd047" profile-setting group "AXA External SP In"
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" from [ "Internal_3826" "DMZ_3552" "Internal_3827" "Internal_96" "Internal_3849" "DMZ_23" "External_3828" "External_3829" "External_3831" "DMZ_3551" "DMZ_31" "DMZ_34" "Internal" "External" "DMZ" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" to [ "Internal_3848" "Internal" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" source [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" destination [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" source-user [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" application [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" service [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" category [ "any" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" tag [ "CSM_FW_ACL_" ]
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" action allow
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" log-setting "default"
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" description "frequency:unknown
+rule-id 268468042: L7 RULE: LHR_SDWAN_OUT"
+set device-group TARGET_DG pre-rulebase security rules "e358b37a-4f78-40a8-9122-a43361fca6aa" profile-setting group "AXA External SP Out"
+[lin_ops@dekow01a203683 extract_EU1]$
+[lin_ops@dekow01a203683 extract_EU1]$
+[lin_ops@dekow01a203683 extract_EU1]$ cat rules.csv
+rulebase;type;rule;uuid;disabled;from;to;source;source_ips;destination;destination_ips;application;service;action;tags;description
+pre-rulebase;security;3592c7ad-7a4d-4a61-988b-0123444dc4f8;3592c7ad-7a4d-4a61-988b-0123444dc4f8;no;Internal,Internal_3848,Internal_96;DMZ,DMZ_23,DMZ_31,DMZ_34,DMZ_3551,DMZ_3552,DMZ_3597,External,External_3828,External_3829,External_3831,Internal,Internal_96,Internal_3826,Internal_3827,Internal_3849;any;any;any;any;any;any;allow;CSM_FW_ACL_;"frequency:unknown
+rule-id 268468283: L7 RULE: LHR_SDWAN_IN"
+pre-rulebase;security;cb6dd5b5-dc57-4adf-a146-364cf9a17f4c;cb6dd5b5-dc57-4adf-a146-364cf9a17f4c;no;any;any;axa_10.118.128.0-m18 axa_10.118.192.0-m18 axa_10.224.0.0-m13 LHR_CAG_Inside_Network axa_10.80.32.0-m20;10.118.128.0/18 10.118.192.0/18 10.224.0.0/13 172.25.31.0/24 10.80.32.0/20;AXAXL_Branch_DC_Server_Nets;10.47.208.0/28 10.47.209.0/28 10.72.224.0/19 10.107.3.0/24 10.80.244.0/23 10.80.32.0/20 10.80.179.0/24 10.80.195.0/24 10.80.230.0/24 10.80.112.0/24 10.80.235.0/24 10.81.206.0/24 10.67.189.0/24 10.67.100.0/24 10.80.199.0/24 10.80.160.0/20 10.80.115.0/24 10.80.208.0/20 10.67.213.0/24 10.80.176.0/24 10.81.194.0/24 10.73.0.0/16 10.76.0.0/16 10.247.0.0/17 10.224.0.0/13 10.0.0.0/15 10.118.128.0/18 10.118.192.0/18 10.119.0.0/19 100.112.0.0/14 100.116.0.0/14 100.120.0.0/14 100.124.0.0/14 100.88.0.0/14 100.80.0.0/13 100.92.0.0/14 10.107.60.0/24 10.34.0.1/32 10.34.1.1/32 10.142.0.0/15;any;tcp.5985 domain-udp tcp.49670 Remote_Desktop_Protocol TCP-135 ldap_udp Kerberos_v5_TCP tcp.1777 netbios-ns TCP-8080 nbsession 10540-tcp tcp.900 6514-tcp tcp.49673 https http tcp.9080 ntp-udp tcp.2598 ldap domain-tcp tcp.51000 udp.500 tcp.9476 tcp.62388 tcp.55000 tcp.6005 microsoft-ds tcp.11104 tcp.9471 TCP-8531;allow;;"frequency:yearly req:melanie.rands@axa.com
+RITM10978603 AXL - DC Exit - ATLAS-AXA XL's Cloud Migration (Legacy)"
+pre-rulebase;security;228fe6a8-3388-415e-b994-7d566de4d547;228fe6a8-3388-415e-b994-7d566de4d547;no;any;any;axa_10.118.128.0-m18 axa_10.118.192.0-m18 axa_10.224.0.0-m13 LHR_CAG_Inside_Network axa_10.80.32.0-m20;10.118.128.0/18 10.118.192.0/18 10.224.0.0/13 172.25.31.0/24 10.80.32.0/20;AXAXL_Branch_DC_Server_Nets;10.47.208.0/28 10.47.209.0/28 10.72.224.0/19 10.107.3.0/24 10.80.244.0/23 10.80.32.0/20 10.80.179.0/24 10.80.195.0/24 10.80.230.0/24 10.80.112.0/24 10.80.235.0/24 10.81.206.0/24 10.67.189.0/24 10.67.100.0/24 10.80.199.0/24 10.80.160.0/20 10.80.115.0/24 10.80.208.0/20 10.67.213.0/24 10.80.176.0/24 10.81.194.0/24 10.73.0.0/16 10.76.0.0/16 10.247.0.0/17 10.224.0.0/13 10.0.0.0/15 10.118.128.0/18 10.118.192.0/18 10.119.0.0/19 100.112.0.0/14 100.116.0.0/14 100.120.0.0/14 100.124.0.0/14 100.88.0.0/14 100.80.0.0/13 100.92.0.0/14 10.107.60.0/24 10.34.0.1/32 10.34.1.1/32 10.142.0.0/15;any;tcp.448 tcp.52848 UDP-443 tcp.8671 9999-tcp tcp.3165 tcp.8305 tcp.50420 tcp.449 tcp.4353 tcp.49674 tcp.1433 udp.50002 ssh tcp.8093 udp.161 TCP-30000 tcp.6379 udp.59646 udp.69 udp.59470 tcp.7609 tcp.8403 udp.162 TCP-8443 tcp.30010 udp.13878 udp.11825 tcp.9443 udp.59269 tcp.3003 udp.59092;allow;;"frequency:yearly req:melanie.rands@axa.com
+RITM10978603 AXL - DC Exit - ATLAS-AXA XL's Cloud Migration (Legacy)"
+pre-rulebase;security;6cf2adbe-9c03-4e49-8b66-8303904dab83;6cf2adbe-9c03-4e49-8b66-8303904dab83;no;any;any;axa_172.25.0.0-m24 axa_10.118.128.0-m18 axa_10.118.192.0-m18 axa_10.224.0.0-m13 LHR_CAG_Inside_Network axa_10.80.32.0-m20;172.25.0.0/24 10.118.128.0/18 10.118.192.0/18 10.224.0.0/13 172.25.31.0/24 10.80.32.0/20;N-10.0.0.0_8 ext_100.64.0.0-m11 azure_100.112.0.0-m14 aws_100.116.0.0-m14 azure_100.120.0.0-m14 aws_100.124.0.0-m14 axa_172.31.107.0-m24 axa_172.28.33.0-m24 nesd.vip_172.20.190.0-m24 axa_172.20.112.0-m24;10.0.0.0/8 100.64.0.0/11 100.112.0.0/14 100.116.0.0/14 100.120.0.0/14 100.124.0.0/14 172.31.107.0/24 172.28.33.0/24 172.20.190.0/24 172.20.112.0/24;any;ldap https microsoft-ds tcp.500 tcp.514 tcp.902 992-tcp tcp.1700 1812-tcp tcp.1900 tcp.2383 tcp.3268 Remote_Desktop_Protocol tcp.3799 tcp.4353 tcp.4780 5000-tcp tcp_sip tcp.5101 tcp.5250 tcp.5353 tcp.6015 tcp.6017 tcp.6019 tcp.6022-6027 tcp.8008 tcp.8305 TCP-8530 tcp.9001 9100-tcp tcp.9389 tcp.9475 tcp.9476 tcp.10123;allow;;"frequency:yearly req:melanie.rands@axa.com
+AXL - DC Exit - ATLAS-AXA XL's Cloud Migration (Legacy)
+RITM11085127"
+pre-rulebase;security;c611956d-e1ec-481c-832a-b8c98cb3fc7c;c611956d-e1ec-481c-832a-b8c98cb3fc7c;no;any;any;axa_172.25.0.0-m24 axa_10.118.128.0-m18 axa_10.118.192.0-m18 axa_10.224.0.0-m13 LHR_CAG_Inside_Network axa_10.80.32.0-m20;172.25.0.0/24 10.118.128.0/18 10.118.192.0/18 10.224.0.0/13 172.25.31.0/24 10.80.32.0/20;N-10.0.0.0_8 ext_100.64.0.0-m11 azure_100.107.0.0-m16 azure_100.112.0.0-m14 aws_100.116.0.0-m14 azure_100.120.0.0-m14 aws_100.124.0.0-m14 N-172.16.0.0_12;10.0.0.0/8 100.64.0.0/11 100.107.0.0/16 100.112.0.0/14 100.116.0.0/14 100.120.0.0/14 100.124.0.0/14 172.16.0.0/12;any;11-tcp daytime 17-tcp chargen tcp.20 ssh tcp.25 tcp.26 37-tcp 42-tcp domain-tcp 67-tcp 68-tcp tcp.69 tcp.79 http tcp.81 Kerberos_v5_TCP 98-tcp tcp.106 pop2 pop3 tcp_sunrpc tcp.113 tcp.115 tcp.119 ntp-tcp tcp.143 tcp.144 161-tcp 162-tcp tcp.199 220-tcp 264-tcp tcp.427 https tcp.444 tcp.446 465-tcp tcp.513 lpd tcp.543 tcp.544 tcp.548 tcp.554;allow;;"frequency:yearly req:melanie.rands@axa.com
+MTSB
+RITM11196872"
+pre-rulebase;security;37708e12-9e05-4030-b071-5b98f76bd047;37708e12-9e05-4030-b071-5b98f76bd047;no;any;any;axa_172.25.0.0-m24 axa_10.118.128.0-m18 axa_10.118.192.0-m18 axa_10.224.0.0-m13 LHR_CAG_Inside_Network axa_10.80.32.0-m20;172.25.0.0/24 10.118.128.0/18 10.118.192.0/18 10.224.0.0/13 172.25.31.0/24 10.80.32.0/20;N-10.0.0.0_8 ext_100.64.0.0-m11 azure_100.107.0.0-m16 azure_100.112.0.0-m14 aws_100.116.0.0-m14 azure_100.120.0.0-m14 aws_100.124.0.0-m14 N-172.16.0.0_12;10.0.0.0/8 100.64.0.0/11 100.107.0.0/16 100.112.0.0/14 100.116.0.0/14 100.120.0.0/14 100.124.0.0/14 172.16.0.0/12;any;tcp.587 tcp.631 tcp.646 tcp.873 990-tcp tcp.993 tcp.995 tcp.1025 tcp.1026 tcp.1027 tcp.1028 tcp.1029 TCP-1080 tcp.1110 tcp.1433-1437 tcp.1688 h323 tcp.1723 tcp.1755 tcp.1767 tcp.1769 tcp.1781 tcp.1887 tcp.2000 TCP-2001 tcp.2022 tcp.2049 tcp.2121 tcp.2717 tcp.3000 3128-tcp 3306-tcp tcp.3986 tcp.4899 tcp.4972 tcp.4974 tcp.4993 tcp.5009 tcp.5051 tcp.5190 tcp.5357 tcp.5432 tcp.5631 tcp.5666 tcp.5800 tcp.5900 tcp.5985 TCP-5986;allow;;"frequency:yearly req:melanie.rands@axa.com
+MTSB
+RITM11196872"
+pre-rulebase;security;e358b37a-4f78-40a8-9122-a43361fca6aa;e358b37a-4f78-40a8-9122-a43361fca6aa;no;Internal_3826,DMZ_3552,Internal_3827,Internal_96,Internal_3849,DMZ_23,External_3828,External_3829,External_3831,DMZ_3551,DMZ_31,DMZ_34,Internal,External,DMZ;Internal_3848,Internal;any;any;any;any;any;any;allow;CSM_FW_ACL_;"frequency:unknown
+rule-id 268468042: L7 RULE: LHR_SDWAN_OUT"
+[lin_ops@dekow01a203683 extract_EU1]$
