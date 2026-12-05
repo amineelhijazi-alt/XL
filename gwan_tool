@@ -137,6 +137,10 @@ def main():
                    help="ALSO take every rule of the DG with an explicit GWAN-scope address (10.80/16, 10.119/19)"
                         " on one side and ENT servers on the other (any is not enough)")
     p.add_argument("--skip-disabled", action="store_true", help="ignore disabled rules")
+    p.add_argument("--only-new", action="store_true",
+                   help="skip the source rules whose GWAN-<name> rule already exists in the target DG")
+    p.add_argument("--out-suffix", default="", help="suffix for the output file names (e.g. _new)")
+    p.add_argument("--log-setting", default="default", help="log forwarding profile set on every new rule ('' = none)")
     p.add_argument("--target-panorama", help="target Panorama (default: same as source)")
     p.add_argument("--target-dg", required=True)
     p.add_argument("--template", action="append", required=True,
@@ -238,7 +242,7 @@ def main():
         if nm:
             return nm
         nm = f"{pfx}_{net.network_address}-{net.prefixlen}"
-        if nm in tobjs["address"]:
+        if nm in tobjs["address"] or nm in tobjs["address-group"]:
             nm += "_XLC"
         new_addr[nm] = net
         return nm
@@ -257,11 +261,25 @@ def main():
                 need_copy[k].append(name)
                 return
 
+    t_rules = {x.get("name") for rb in ("pre-rulebase", "post-rulebase")
+               for x in t.rules_of(dst, g.target_dg, rb, "security")}
     ent = t.ENT_SIDE
+    skipped_existing = []
     for r in rules:
         name = r.get("name")
+        if g.only_new and (g.name_prefix + name)[:63] in t_rules:
+            skipped_existing.append(name)
+            continue
         f = {x: t.members(r, x) for x in ("source", "destination", "service", "application")}
         notes = []
+        if r.findtext("negate-source") == "yes" or r.findtext("negate-destination") == "yes":
+            rows.append({"rule": name, "new_rule": "", "from": "", "to": "", "source": "", "destination": "",
+                         "service": " ".join(f["service"]), "notes": "negate-source/destination - do it by hand"})
+            print(f"# SKIPPED {name}: negate-source/destination - do it by hand")
+            continue
+        su = [m for m in t.members(r, "source-user") if m != "any"]
+        if su:
+            notes.append(f"source-user {' '.join(su)} not copied - CHECK")
         srcn, _ = t.resolve_list(f["source"], addrs, groups)
         dstn, _ = t.resolve_list(f["destination"], addrs, groups)
         def touch(nets):
@@ -290,7 +308,10 @@ def main():
             allnets = list(nets)
             for m in kept:                               # flatten kept members to IPs for the target
                 mn, _ = t.resolve(m, addrs, groups)
-                allnets += t.intersect(mn or [], allowed)
+                if not mn:
+                    notes.append(f"{side}: '{m}' not resolvable to IP (fqdn/dynamic?) - not copied, CHECK")
+                    continue
+                allnets += t.intersect(mn, allowed)
             allnets = sorted(set(allnets), key=lambda x: (x.network_address, x.prefixlen))
             if tn:
                 notes.append(f"{side} tightened: {'; '.join(tn)}")
@@ -315,6 +336,8 @@ def main():
             notes.append(f"intrazone {' '.join(set(zf) & set(zt))} (same zone both sides)")
         zf, zt = zf or ["ZONE_UNKNOWN"], zt or ["ZONE_UNKNOWN"]
         new = (g.name_prefix + name)[:63]
+        if new in t_rules:
+            notes.append("rule name already exists on target (already pasted?) - the set will overwrite it")
         base = f"set device-group {g.target_dg} {g.rulebase} security rules {t.q(new)}"
         for nt in notes:
             cmds.append(f"# {new}: {nt}")
@@ -336,8 +359,9 @@ def main():
         sfx = f" - {g.chg}" if orig else g.chg               # original description kept, CHG at the end
         desc = orig[:1000 - len(sfx)] + sfx
         cmds.append(f"{base} description {t.q(desc)}")
-        if r.findtext("log-setting"):
-            cmds.append(f"# {new}: source log-setting '{r.findtext('log-setting')}' - set the target one by hand")
+        cmds.append(f"{base} log-end yes")
+        if g.log_setting:
+            cmds.append(f"{base} log-setting {t.q(g.log_setting)}")
         pg = r.findtext("profile-setting/group/member")
         if pg:
             cmds.append(f"# {new}: source profile group '{pg}' - set the target one by hand")
@@ -360,10 +384,22 @@ def main():
         out.append(f"set device-group {g.target_dg} address {t.q(nm)} ip-netmask {net}")
         out.append(f"set device-group {g.target_dg} address {t.q(nm)} description {t.q(chg_d)}")
     out += ["# ---- rules (added at the bottom of the rulebase: move them above the deny after)"] + cmds
-    fn = f"gwan_{g.target_dg}.txt"
+    done_names = [x["new_rule"] for x in rows if x["new_rule"]]
+    out += ["", "# ---- optional: move the new rules to the top of the DG rulebase (before any deny)"]
+    out += [f"# move device-group {g.target_dg} {g.rulebase} security rules {t.q(n)} top" for n in reversed(done_names)]
+    rb_lines = [f"# ROLLBACK {g.chg} - {g.target_dg} ({thost})"]
+    rb_lines += [f"delete device-group {g.target_dg} {g.rulebase} security rules {t.q(n)}" for n in done_names]
+    rb_lines += [f"delete device-group {g.target_dg} address {t.q(n)}" for n in new_addr]
+    for k in ("application-group", "service-group", "service"):
+        rb_lines += [f"delete device-group {g.target_dg} {k} {t.q(n)}" for n in need_copy[k]]
+    rb_lines.append(f"# tag {g.target_tag or g.tag}: delete only if it did not exist before: "
+                    f"delete device-group {g.target_dg} tag {t.q(g.target_tag or g.tag)}")
+    with open(f"gwan_{g.target_dg}{g.out_suffix}_rollback.txt", "w", encoding="utf-8") as fh:
+        fh.write("\n".join(rb_lines) + "\n")
+    fn = f"gwan_{g.target_dg}{g.out_suffix}.txt"
     with open(fn, "w", encoding="utf-8") as fh:
         fh.write("\n".join(out) + "\n")
-    with open(f"gwan_{g.target_dg}_report.csv", "w", newline="", encoding="utf-8") as fh:
+    with open(f"gwan_{g.target_dg}{g.out_suffix}_report.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["rule", "new_rule", "from", "to", "source", "destination",
                                            "service", "notes"], delimiter=";")
         w.writeheader(); w.writerows(rows)
@@ -373,7 +409,9 @@ def main():
           + ", ".join(f"{len(need_copy[k])} {k} copied" for k in ("service", "service-group", "application-group") ))
     for x in done:
         print(f"# {x['new_rule']}: {x['from']} -> {x['to']}" + (f" | {x['notes']}" if x["notes"] else ""))
-    print(f"# written: {fn}, gwan_{g.target_dg}_report.csv")
+    if g.only_new:
+        print(f"# --only-new: {len(skipped_existing)} rules already on {g.target_dg}, not regenerated")
+    print(f"# written: {fn}, gwan_{g.target_dg}{g.out_suffix}_report.csv, gwan_{g.target_dg}{g.out_suffix}_rollback.txt")
     t.warn_missing(sa)
 
 if __name__ == "__main__":
