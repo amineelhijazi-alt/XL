@@ -169,10 +169,10 @@ def resolve(name, addrs, groups, seen=None):
     """-> (networks or None for any, notes)"""
     if name == "any":
         return None, []
-    seen = seen or set()
+    seen = set(seen or ())
     if name in seen:
         return [], [f"{name}:loop"]
-    seen.add(name)
+    seen.add(name)                       # copy per recursion path (siblings may share members)
     if name in addrs:
         e = addrs[name]
         for t in ("ip-netmask", "ip-range"):
@@ -351,6 +351,10 @@ SERVER_NETS = ["10.38.44.40/29", "10.107.60.0/26", "10.38.45.0/24", "10.227.53.4
                "10.143.0.0/20", "10.143.192.0/23", "10.205.16.0/20", "10.205.32.0/20", "10.107.60.192/26",
                "10.37.250.0/23", "10.36.250.120/29", "10.107.60.80/28"]
 
+# prefixes ENT routes to XLC_AXA (172.18.250.18, zone Internal): XL side, never trigger External
+XLCAXA_NETS = ["10.38.34.0/23", "10.38.40.0/22", "10.73.0.0/16", "10.76.0.0/16", "10.77.152.0/22",
+               "10.107.3.0/24", "10.118.0.0/15", "10.224.56.66/32", "10.224.56.67/32"]
+
 def cmd_zones_logic(a, src):
     """CLD -> ENT zone translation (no routing calculation), append only:
        - Internal (CLD ae1.3077) = Internal (ENT ae1.3075): nothing
@@ -359,7 +363,7 @@ def cmd_zones_logic(a, src):
        - XL ranges (--ignore) never trigger anything"""
     addrs, groups = load_objects(src, a.dg, a.parent_dg)
     srv = [ipaddress.ip_network(x) for x in SERVER_NETS]
-    ignore = [ipaddress.ip_network(x, strict=False) for x in a.ignore]
+    ignore = [ipaddress.ip_network(x, strict=False) for x in a.ignore + XLCAXA_NETS]
     cmds, report = [], []
     for rb in ("pre-rulebase", "post-rulebase"):
         for r in select(rules_of(src, a.dg, rb), a):
@@ -383,7 +387,7 @@ def cmd_zones_logic(a, src):
                     rest = [n for n in nets if not any(n.subnet_of(x) for x in srv)
                             and not any(n.subnet_of(x) for x in ignore)]
                     if not rest:
-                        notes.append(f"{zfield} DMZ: only servers/XL -> nothing")
+                        notes.append(f"{zfield} DMZ: only servers/XL/XLC_AXA -> nothing")
                         continue
                     why = "non-server addresses " + " ".join(str(n) for n in rest[:6]) + (" ..." if len(rest) > 6 else "")
                 cmds.append(f"set device-group {a.dg} {rb} security rules {q(name)} {zfield} {a.ext_zone}")
