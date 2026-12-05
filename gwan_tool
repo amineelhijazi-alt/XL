@@ -130,7 +130,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--panorama", default="panorama-se.mgmt.axa-tech.intraxa", help="source Panorama")
     p.add_argument("--dg", default="FR-XLC-ENT-PR", help="source DG")
-    p.add_argument("--tag", default="GWAN-XL")
+    p.add_argument("--tag", default="GWAN-XL", help="tag of the GWAN rules in the SOURCE DG")
+    p.add_argument("--target-tag", help="tag put on the new rules on the target (default: same as --tag)")
     p.add_argument("--uuid-file", help="rule names/UUIDs instead of the tag")
     p.add_argument("--auto", action="store_true",
                    help="ALSO take every rule of the DG with an explicit GWAN-scope address (10.80/16, 10.119/19)"
@@ -330,7 +331,7 @@ def main():
         cmds.append(f"{base} action {r.findtext('action') or 'allow'}")
         if r.findtext("disabled") == "yes":
             cmds.append(f"{base} disabled yes")
-        cmds.append(f"{base} tag [ {t.q(g.tag)} ]")
+        cmds.append(f"{base} tag [ {t.q(g.target_tag or g.tag)} ]")
         orig = re.sub(r'["\n\r]', " ", r.findtext("description") or "").strip()
         sfx = f" - {g.chg}" if orig else g.chg               # original description kept, CHG at the end
         desc = orig[:1000 - len(sfx)] + sfx
@@ -348,7 +349,7 @@ def main():
     # ---- output
     out = [f"# GWAN rules {g.dg} -> {g.target_dg} ({thost}), {g.chg}",
            f"# zones from template {' + '.join(g.template)} / {g.vr}",
-           f"set device-group {g.target_dg} tag {t.q(g.tag)} color color5",
+           f"set device-group {g.target_dg} tag {t.q(g.target_tag or g.tag)} color color5",
            "# ---- objects copied from the source (missing on target)"]
     for k in t.OBJ_KINDS:
         for n in need_copy[k]:
