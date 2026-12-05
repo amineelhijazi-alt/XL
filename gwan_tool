@@ -330,9 +330,11 @@ def main():
         cmds.append(f"{base} action {r.findtext('action') or 'allow'}")
         if r.findtext("disabled") == "yes":
             cmds.append(f"{base} disabled yes")
-        cmds.append(f"{base} tag [ {t.q(g.tag)} {t.q(g.chg)} ]")
-        desc = re.sub(r'["\n\r]', " ", f"{g.chg} - from {g.dg} rule {name} - " + (r.findtext("description") or ""))[:1000]
-        cmds.append(f"{base} description {t.q(desc.strip(' -'))}")
+        cmds.append(f"{base} tag [ {t.q(g.tag)} ]")
+        orig = re.sub(r'["\n\r]', " ", r.findtext("description") or "").strip()
+        sfx = f" - {g.chg}" if orig else g.chg               # original description kept, CHG at the end
+        desc = orig[:1000 - len(sfx)] + sfx
+        cmds.append(f"{base} description {t.q(desc)}")
         if r.findtext("log-setting"):
             cmds.append(f"# {new}: source log-setting '{r.findtext('log-setting')}' - set the target one by hand")
         pg = r.findtext("profile-setting/group/member")
@@ -347,7 +349,6 @@ def main():
     out = [f"# GWAN rules {g.dg} -> {g.target_dg} ({thost}), {g.chg}",
            f"# zones from template {' + '.join(g.template)} / {g.vr}",
            f"set device-group {g.target_dg} tag {t.q(g.tag)} color color5",
-           f"set device-group {g.target_dg} tag {t.q(g.chg)} color color3",
            "# ---- objects copied from the source (missing on target)"]
     for k in t.OBJ_KINDS:
         for n in need_copy[k]:
