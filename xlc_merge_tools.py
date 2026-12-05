@@ -131,6 +131,17 @@ class Source:
 def dg_path(dg):
     return f"{BASE}/device-group/entry[@name='{dg}']"
 
+def auto_parents(src, dg):
+    """DG hierarchy (nearest parent first) from Panorama readonly config"""
+    chain, cur = [], dg
+    for _ in range(10):
+        n = src.get(f"readonly/{BASE}/device-group/entry[@name='{cur}']/parent-dg")
+        p = (n.text or "").strip() if n is not None else ""
+        if not p or p in chain:
+            break
+        chain.append(p); cur = p
+    return chain
+
 def load_objects(src, dg, parents):
     addrs, groups = {}, {}
     for sc in ["shared"] + [dg_path(p) for p in reversed(parents)] + [dg_path(dg)]:
@@ -324,12 +335,17 @@ def cmd_nat224(a, src):
                     k, v = [x.strip() for x in l.replace(";", ",").split(",")[:2]]
                     mapping[k] = v
     hosts = {ipaddress.ip_address(k): ipaddress.ip_address(v) for k, v in mapping.items()}
-    objs, cmds = set(), []
+    objs, cmds, nsel = set(), [], 0
     for rb in ("pre-rulebase", "post-rulebase"):
         for r in select(rules_of(src, a.dg, rb), a):
-            name = r.get("name")
+            name = r.get("name"); nsel += 1
             for field, zfield in (("source", "from"), ("destination", "to")):
-                nets, _ = resolve_list(members(r, field), addrs, groups)
+                nets, unres = resolve_list(members(r, field), addrs, groups)
+                if unres:
+                    print(f"# WARNING {name} ({field}): unresolved {' '.join(unres)}")
+                if a.debug:
+                    print(f"# DEBUG {name} ({field}): {members(r, field)} -> "
+                          + ("any" if nets is None else " ".join(str(n) for n in nets)))
                 if nets is None:
                     continue                       # any: already covers NAT IPs
                 # one-to-one: a /32 that is a NATed host -> its own NAT IP
@@ -369,8 +385,13 @@ def cmd_nat224(a, src):
                 z = members(r, zfield)
                 if "any" not in z and "Internal" not in z:
                     cmds.append(f"set device-group {a.dg} {rb} security rules {q(name)} {zfield} Internal")
+    print(f"# {nsel} rules selected in {a.dg} (objects from: {', '.join(['shared'] + a.parent_dg[::-1] + [a.dg])})")
+    if not nsel:
+        print("# -> no rule selected: check the tag name / DG (pre and post-rulebase checked)")
+        return
     if not cmds:
         print("# nothing to add: no selected rule allows a NATed XL host without its NAT IP")
+        print("# (use --debug to see what each source/destination resolves to)")
         return
     write_out(cmds, a.out or f"cmd_nat224_{a.dg}.txt",
               f"# add NAT IPs 10.38.34.x next to the real XL hosts on {a.dg} (configure mode)")
@@ -526,7 +547,9 @@ def main():
         s.add_argument("--user", help="Panorama login: password is asked (hidden) and an API key generated")
         s.add_argument("--dg", required=True)
         s.add_argument("--out")
-        s.add_argument("--parent-dg", action="append", default=[])
+        s.add_argument("--parent-dg", action="append", default=[],
+                       help="parent DG holding objects (auto-detected if omitted)")
+        s.add_argument("--debug", action="store_true", help="show how each object resolves")
         if n == "tag":
             sel = s.add_mutually_exclusive_group(required=True)
             sel.add_argument("--ref-rule", help="reference rule")
@@ -551,6 +574,10 @@ def main():
     if a.cmd != "tag" and not (a.tag or a.uuid_file or a.all):
         p.error("give --tag and/or --uuid-file, or --all")
     src = Source(a)
+    if not a.parent_dg:
+        a.parent_dg = auto_parents(src, a.dg)
+        if a.parent_dg:
+            print(f"# parent DGs detected: {' > '.join(a.parent_dg)}")
     {"tag": cmd_tag, "zones": cmd_zones, "nat224": cmd_nat224, "extract": cmd_extract}[a.cmd](a, src)
     if a.cmd != "tag":
         warn_missing(a)
