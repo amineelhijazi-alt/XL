@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""
+eu1_nat_gen.py - XL-EU1 : NAT statique bidirectionnelle (24 hotes XL -> 10.38.34.x)
+READ-ONLY on Panorama: reads the DG of EU1 + its parents + shared, then PRINTS
+the set commands. Needs xlc_merge_tools.py in the same folder.
+
+- An existing address object with the same IP (ip-netmask, /32 or subnet) is REUSED
+  (DG, parents or shared), otherwise a new one is created.
+- Same for the AXA server subnets and the group AXA-XLC-SERVERS (reused if it exists).
+- NAT rules already present for a host / NAT IP are reported and skipped.
+- Description on everything created: "Frequency unknown - <CHG> - Requester <requester>"
+
+Run:
+  python3 eu1_nat_gen.py --panorama panorama-amer.mgmt.axa-tech.intraxa --user aelhijazi --dg <DG_EU1>
+Options: --chg CHG1817626  --zone-from Internal_3826  --zone-to Internal_3848
+         --nat-map extra_nat.txt (extra hosts)  --exclude 10.224.56.66,...  --insecure (default on)
+Output: eu1_nat_<DG>.txt
+"""
+import argparse, ipaddress, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xlc_merge_tools as t
+
+SRV = ["10.107.60.0/26", "10.38.45.0/24", "10.39.216.0/24", "10.143.0.0/20",
+       "10.143.192.0/23", "10.205.16.0/20", "10.205.32.0/20"]
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("--panorama", required=True); p.add_argument("--user", required=True)
+p.add_argument("--dg", required=True)
+p.add_argument("--chg", default="CHG1817626"); p.add_argument("--requester", default="Zahid XLC")
+p.add_argument("--zone-from", default="Internal_3826"); p.add_argument("--zone-to", default="Internal_3848")
+p.add_argument("--nat-map"); p.add_argument("--exclude", default="")
+p.add_argument("--secure", action="store_true")
+g = p.parse_args()
+
+desc = re.sub(r"[^A-Za-z0-9 ._-]", " ", f"Frequency unknown - {g.chg} - Requester {g.requester}")
+a = argparse.Namespace(panorama=g.panorama, xml_file=None, insecure=not g.secure, user=g.user)
+src = t.Source(a)
+parents = t.auto_parents(src, g.dg)
+addrs, groups = t.load_objects(src, g.dg, parents)
+scope = ", ".join(["shared"] + parents[::-1] + [g.dg])
+print(f"# DG {g.dg} - objects read from: {scope} ({len(addrs)} addresses, {len(groups)} groups)")
+
+mapping = dict(t.NAT_224)
+if g.nat_map:
+    for l in open(g.nat_map, encoding="utf-8"):
+        l = l.strip()
+        if l and not l.startswith("#"):
+            k, v = [x.strip() for x in l.replace(";", ",").split(",")[:2]]
+            mapping[k] = v
+for x in [e.strip() for e in g.exclude.split(",") if e.strip()]:
+    mapping.pop(x, None)
+
+# index existing objects by exact value
+by_net = {}
+for name, e in addrs.items():
+    v = (e.findtext("ip-netmask") or "").strip()
+    if v:
+        try:
+            by_net.setdefault(ipaddress.ip_network(v, strict=False), []).append(name)
+        except ValueError:
+            pass
+
+cmds, report = [], []
+def obj(net, new_name, extra_desc):
+    net = ipaddress.ip_network(net, strict=False)
+    if net in by_net:
+        name = sorted(by_net[net], key=lambda n: (n not in addrs, n))[0]
+        report.append(f"REUSE   {str(net):<18} -> {name}" + (f"  (also: {', '.join(by_net[net][1:])})" if len(by_net[net]) > 1 else ""))
+        return name
+    cmds.append(f"set device-group {g.dg} address {new_name} ip-netmask {net}")
+    cmds.append(f'set device-group {g.dg} address {new_name} description "{desc}{extra_desc}"')
+    by_net[net] = [new_name]
+    report.append(f"CREATE  {str(net):<18} -> {new_name}")
+    return new_name
+
+# existing NAT rules translating to 10.38.34.x or using the hosts
+existing = {}
+for rb in ("pre-rulebase", "post-rulebase"):
+    for r in t.rules_of(src, g.dg, rb, "nat"):
+        tr = r.findtext("source-translation/static-ip/translated-address") or ""
+        srcs = t.members(r, "source")
+        for real, nat in mapping.items():
+            hit_nat = tr and (tr == nat or (tr in addrs and (addrs[tr].findtext("ip-netmask") or "").split("/")[0] == nat))
+            hit_src = any(s == real or (s in addrs and (addrs[s].findtext("ip-netmask") or "").split("/")[0] == real) for s in srcs)
+            if hit_nat or hit_src:
+                existing.setdefault(real, []).append(f"{rb}:{r.get('name')}")
+
+cmds.append("# ---- objects AXA servers")
+srv_names = [obj(n, "AXA-XLC-SRV-" + n.replace("/", "_"), "") for n in SRV]
+grp = "AXA-XLC-SERVERS"
+if grp in groups:
+    report.append(f"REUSE   group {grp} (check its members!)")
+else:
+    cmds.append(f"set device-group {g.dg} address-group {grp} static [ {' '.join(srv_names)} ]")
+    cmds.append(f'set device-group {g.dg} address-group {grp} description "{desc}"')
+
+cmds.append("# ---- objects XL hosts + NAT IPs")
+rules = []
+for real, nat in sorted(mapping.items(), key=lambda kv: ipaddress.ip_address(kv[1])):
+    if real in existing:
+        report.append(f"SKIP    {real} -> NAT rule(s) already present: {', '.join(existing[real])}")
+        continue
+    ho = obj(real + "/32", f"XL-HOST-{real}", f" - real XL host NAT {nat}")
+    no = obj(nat + "/32", f"XLC-NAT-{nat}", f" - NAT of {real}")
+    rules.append((real, nat, ho, no))
+
+cmds.append(f"# ---- {len(rules)} NAT rules : static bidirectional, from {g.zone_from} to {g.zone_to}")
+for real, nat, ho, no in rules:
+    b = f"set device-group {g.dg} pre-rulebase nat rules XLC-NAT-{real}"
+    cmds += [f"{b} nat-type ipv4", f"{b} from {g.zone_from}", f"{b} to {g.zone_to}",
+             f"{b} source {t.q(ho)}", f"{b} destination {grp}", f"{b} service any",
+             f"{b} source-translation static-ip translated-address {t.q(no)}",
+             f"{b} source-translation static-ip bi-directional yes",
+             f'{b} description "{desc} - {real} to {nat}"']
+cmds.append("# ---- if a broader NAT rule (PAT) above matches the same traffic, move them to the top:")
+for real, nat, ho, no in reversed(rules):
+    cmds.append(f"# move device-group {g.dg} pre-rulebase nat rules XLC-NAT-{real} top")
+cmds.append("# ---- rollback")
+for real, nat, ho, no in rules:
+    cmds.append(f"# delete device-group {g.dg} pre-rulebase nat rules XLC-NAT-{real}")
+
+out = f"eu1_nat_{g.dg}.txt"
+open(out, "w", encoding="utf-8").write(f"# {g.chg} - XL-EU1 NAT - DG {g.dg} (configure mode)\n" + "\n".join(cmds) + "\n")
+print("\n".join(f"# {r}" for r in report))
+print(f"# {len(rules)} NAT rules, {len([c for c in cmds if c.startswith('set ')])} set commands -> {out}")
