@@ -83,6 +83,15 @@ for rb in ("pre-rulebase", "post-rulebase"):
         for real, nat in mapping.items():
             hit_nat = tr and (tr == nat or (tr in addrs and (addrs[tr].findtext("ip-netmask") or "").split("/")[0] == nat))
             hit_src = any(s == real or (s in addrs and (addrs[s].findtext("ip-netmask") or "").split("/")[0] == real) for s in srcs)
+            if hit_src and not hit_nat:
+                # same host already NATed but towards other destinations (e.g. Azure) -> no conflict
+                dn, _ = t.resolve_list(t.members(r, "destination"), addrs, groups)
+                srvn = [ipaddress.ip_network(x) for x in SRV]
+                overl = dn is None or any(d.overlaps(sn) for d in dn for sn in srvn)
+                if not overl:
+                    report.append(f"INFO    {real} already NATed in {rb}:{r.get('name')} (other destinations, "
+                                  f"to {tr or '?'}) - no conflict, our rule is added")
+                    continue
             if hit_nat or hit_src:
                 existing.setdefault(real, []).append(f"{rb}:{r.get('name')}")
 
