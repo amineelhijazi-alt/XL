@@ -35,7 +35,7 @@ Examples
   python3 xlc_merge_tools.py nat224 --panorama P --insecure --dg DG_ENT --tag FR-XLC-CLD-PR --nat-map extra_nat.txt
   python3 xlc_merge_tools.py extract --panorama P --insecure --dg DG_ENT --uuid-file gwan_uuids.txt --out-dir extract_gwan
 """
-import argparse, csv, getpass, ipaddress, os, ssl, sys
+import argparse, csv, getpass, ipaddress, os, re, ssl, sys
 import urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
@@ -379,7 +379,9 @@ def cmd_nat224(a, src):
                                                        "one-to-one " + ", ".join(f"{h}->{hosts[h]}" for h in sorted(set(single)))))
                 for obj, val, desc in todo:
                     if obj not in objs and obj not in addrs:
-                        cmds.insert(0, f'set device-group {a.dg} address {obj} {val} description "{desc[:250]}"')
+                        clean = re.sub(r"[^A-Za-z0-9 ._-]", " ", desc)[:250]
+                        cmds.insert(0, f'set device-group {a.dg} address {obj} description "{clean}"')
+                        cmds.insert(0, f"set device-group {a.dg} address {obj} {val}")
                         objs.add(obj)
                     cmds.append(f"set device-group {a.dg} {rb} security rules {q(name)} {field} {obj}")
                 z = members(r, zfield)
