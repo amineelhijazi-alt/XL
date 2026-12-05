@@ -352,8 +352,12 @@ SERVER_NETS = ["10.38.44.40/29", "10.107.60.0/26", "10.38.45.0/24", "10.227.53.4
                "10.37.250.0/23", "10.36.250.120/29", "10.107.60.80/28"]
 
 # prefixes ENT routes to XLC_AXA (172.18.250.18, zone Internal): XL side, never trigger External
+# 10.119.0.0/19 is carved out: static route to the Intranet (-> GWAN), so it triggers External
+GWAN_NETS = ["10.80.0.0/16", "10.119.0.0/19"]
 XLCAXA_NETS = ["10.38.34.0/23", "10.38.40.0/22", "10.73.0.0/16", "10.76.0.0/16", "10.77.152.0/22",
-               "10.107.3.0/24", "10.118.0.0/15", "10.224.56.66/32", "10.224.56.67/32"]
+               "10.107.3.0/24", "10.224.56.66/32", "10.224.56.67/32"] + \
+              [str(n) for n in ipaddress.ip_network("10.118.0.0/15").address_exclude(
+                  ipaddress.ip_network("10.119.0.0/19"))]
 
 def cmd_zones_logic(a, src):
     """CLD -> ENT zone translation (no routing calculation), append only:
@@ -595,7 +599,7 @@ def obj_set(kind, e, tdg):
 ENT_SIDE = [ipaddress.ip_network(p) for p in [
     "10.38.44.40/29", "10.107.60.0/26", "10.38.45.0/24", "10.227.53.48/29", "10.39.216.0/24",
     "10.143.0.0/20", "10.143.192.0/23", "10.205.16.0/20", "10.205.32.0/20", "10.107.60.192/26",
-    "10.36.250.120/29", "10.37.250.0/23"]]
+    "10.36.250.120/29", "10.37.250.0/23", "10.107.60.80/28"]]
 
 def side_of(nets):
     if nets is None:
@@ -638,11 +642,78 @@ def scope_members(mem, scope, addrs, groups):
             dropped.append(m)
     return kept, dropped
 
+
+def intersect(nets, allowed):
+    """CIDR intersection: the part of each net that is inside the allowed prefixes"""
+    out = []
+    for n in nets:
+        for al in allowed:
+            if n.version != al.version:
+                continue
+            if n.subnet_of(al):
+                out.append(n)
+            elif al.subnet_of(n):
+                out.append(al)
+    return sorted(set(out), key=lambda x: (x.network_address, x.prefixlen))
+
+def tighten(mem, allowed, addrs, groups):
+    """-> (members, new_nets, notes): only what touches 'allowed'; wide/any members are
+    replaced by their intersection with 'allowed' (existing object reused if same IP)"""
+    kept, new, notes, dropped = [], [], [], []
+    def add_nets(origin, nets):
+        inter = intersect(nets, allowed)
+        if inter:
+            new.extend(inter)
+            notes.append(f"{origin} -> {' '.join(map(str, inter))}")
+        else:
+            dropped.append(origin)
+    for m in mem:
+        if m == "any":
+            add_nets("any", allowed)
+            continue
+        nets, _ = resolve(m, addrs, groups)
+        if not nets:
+            kept.append(m); continue                    # unresolved: keep, flagged elsewhere
+        if all(any(n.subnet_of(al) for al in allowed if n.version == al.version) for n in nets):
+            kept.append(m); continue                    # already tight
+        if not any(n.overlaps(al) for n in nets for al in allowed if n.version == al.version):
+            dropped.append(m); continue
+        for lf in leaves(m, addrs, groups):             # wide or mixed: work leaf by leaf
+            ln, _ = resolve(lf, addrs, groups)
+            if ln and all(any(n.subnet_of(al) for al in allowed if n.version == al.version) for n in ln):
+                kept.append(lf)
+            elif ln:
+                add_nets(lf, ln)
+    if dropped:
+        notes.append(f"removed (out of scope) {' '.join(dropped)}")
+    kept = list(dict.fromkeys(kept))
+    return kept, sorted(set(new), key=lambda x: (x.network_address, x.prefixlen)), notes
+
+def net_obj_name(net, prefix):
+    return f"{prefix}_{net.network_address}-{net.prefixlen}"
+
 def cmd_extract(a, src):
     objs = load_all(src, a.dg, a.parent_dg)
     addrs = {k: v[1] for k, v in objs["address"].items()}
     groups = {k: v[1] for k, v in objs["address-group"].items()}
     scope = [ipaddress.ip_network(x, strict=False) for x in a.scope]
+    tight = scope and not getattr(a, "no_tight", False)
+    by_val = {}                                         # existing address objects by exact IP
+    for nm, e in addrs.items():
+        v = e.findtext("ip-netmask")
+        if v:
+            try:
+                by_val.setdefault(str(ipaddress.ip_network(v, strict=False)), nm)
+            except ValueError:
+                pass
+    new_objs = {}                                       # name -> net, to create on the target
+    def obj_for(net, prefix):
+        nm = by_val.get(str(net))
+        if nm:
+            return nm
+        nm = net_obj_name(net, prefix)
+        new_objs[nm] = net
+        return nm
     need = {k: [] for k in OBJ_KINDS}
     def want(kind, name, depth=0):
         if name in PREDEF or name is None or depth > 20:
@@ -676,10 +747,38 @@ def cmd_extract(a, src):
                 srcn, _ = resolve_list(fields["source"], addrs, groups)
                 dstn, _ = resolve_list(fields["destination"], addrs, groups)
                 s_side, d_side = side_of(srcn), side_of(dstn)
-                # --- more precise addresses on the non-ENT side (--scope)
-                if scope:
-                    for f, side in (("source", s_side), ("destination", d_side)):
-                        if side in ("other", "mixed"):
+                # --- role of each side: ENT servers or GWAN/other (decided on what each side TOUCHES:
+                #     any / wide objects touching both are decided by the counterpart)
+                def touch(nets):
+                    if nets is None:
+                        return "both"
+                    te = any(n.overlaps(e) for n in nets for e in ENT_SIDE if n.version == e.version)
+                    ts = any(n.overlaps(sc) for n in nets for sc in scope if n.version == sc.version) if scope else (s_side != "ent" and d_side != "ent")
+                    if not scope:
+                        return {"ent": "ent", "other": "other"}.get(side_of(nets), "both")
+                    return "both" if te and ts else "ent" if te else "other"
+                t_s, t_d = touch(srcn), touch(dstn)
+                def role(mine, other):
+                    if mine != "both":
+                        return mine
+                    return {"ent": "other", "other": "ent"}.get(other, "both")
+                roles = {"source": role(t_s, t_d), "destination": role(t_d, t_s)}
+                # --- tighten: keep only the touched subnets, wide/any replaced by the intersection
+                if tight:
+                    for f in ("source", "destination"):
+                        allowed = {"ent": ENT_SIDE, "other": scope, "both": ENT_SIDE + scope}[roles[f]]
+                        pfx = {"ent": "XLC-ENT", "other": "GWAN", "both": "XLC-GWAN"}[roles[f]]
+                        kept, nets, tn = tighten(fields[f], allowed, addrs, groups)
+                        newm = [obj_for(n, pfx) for n in nets]
+                        if kept or newm:
+                            if tn:
+                                notes.append(f"{f} tightened: {'; '.join(tn)}")
+                            fields[f] = list(dict.fromkeys(kept + newm))
+                        else:
+                            notes.append(f"{f}: nothing touches the scope, kept as is - CHECK")
+                elif scope:
+                    for f in ("source", "destination"):
+                        if roles[f] == "other":
                             kept, dropped = scope_members(fields[f], scope, addrs, groups)
                             if kept:
                                 if dropped:
@@ -688,14 +787,21 @@ def cmd_extract(a, src):
                             else:
                                 notes.append(f"{f}: nothing in scope, kept as is - CHECK")
                 # --- zones for the target FW
-                for f, zf, side in (("source", "from", s_side), ("destination", "to", d_side)):
-                    if zmap.get(side):
-                        fields[zf] = zmap[side]
+                for f, zf in (("source", "from"), ("destination", "to")):
+                    rl = roles[f]
+                    if rl == "both":
+                        z = (a.ent_zone or []) + (a.other_zone or [])
+                        if z:
+                            fields[zf] = list(dict.fromkeys(z))
+                        notes.append(f"{zf}: {f} touches ENT and GWAN sides - both zones, CHECK")
+                    elif zmap.get(rl):
+                        fields[zf] = zmap[rl]
                     elif a.ent_zone or a.other_zone:
-                        notes.append(f"{zf}: side '{side}' - original zone kept, CHECK")
+                        notes.append(f"{zf}: side '{rl}' - original zone kept, CHECK")
                 for f in ("source", "destination"):
                     for m in fields[f]:
-                        want("addr", m)
+                        if m not in new_objs:
+                            want("addr", m)
                 for m in fields["service"]:
                     want("svc", m)
                 for m in fields["application"]:
@@ -730,8 +836,17 @@ def cmd_extract(a, src):
                     rules_cmd.append(f"# {new_name}: individual security profiles - set them by hand")
                 if kind == "nat":
                     rules_cmd.append(f"# {new_name}: NAT translation not converted - see raw.xml")
-                fs, _ = resolve_list(fields["source"], addrs, groups)
-                fd, _ = resolve_list(fields["destination"], addrs, groups)
+                def ips(mem):
+                    out = []
+                    for m in mem:
+                        if m in new_objs:
+                            out.append(new_objs[m]); continue
+                        n, _ = resolve(m, addrs, groups)
+                        if n is None:
+                            return None
+                        out += n
+                    return out
+                fs, fd = ips(fields["source"]), ips(fields["destination"])
                 rows.append({"rulebase": rb, "type": kind, "rule": new_name, "orig_rule": name,
                              "uuid": r.get("uuid") or "", "disabled": r.findtext("disabled") or "no",
                              "from": ",".join(fields["from"]), "to": ",".join(fields["to"]),
@@ -753,6 +868,12 @@ def cmd_extract(a, src):
         for n in need[k]:
             scope_name, e = objs[k][n]
             lines += [f"# from {scope_name}"] + obj_set(k, e, tdg)
+    if new_objs:
+        lines.append("# ---- new address objects (tightened scope)")
+        for nm, net in new_objs.items():
+            lines.append(f"set device-group {tdg} address {q(nm)} ip-netmask {net}")
+            if a.chg:
+                lines.append(f"set device-group {tdg} address {q(nm)} description {q(re.sub(r'[^A-Za-z0-9 ._-]', ' ', a.chg))}")
     lines += ["# ---- rules (appended at the bottom of the target rulebase: move them after)"] + rules_cmd
     with open(os.path.join(a.out_dir, "set_commands.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -764,7 +885,8 @@ def cmd_extract(a, src):
         for k in OBJ_KINDS:
             f.write(f"<{k}>\n" + "\n".join(ET.tostring(objs[k][n][1], encoding="unicode") for n in need[k]) + f"\n</{k}>\n")
         f.write("</extract>\n")
-    print(f"# {len(rows)} rules, " + ", ".join(f"{len(need[k])} {k}" for k in OBJ_KINDS))
+    print(f"# {len(rows)} rules, " + ", ".join(f"{len(need[k])} {k}" for k in OBJ_KINDS)
+          + f", {len(new_objs)} new address objects")
     for row in rows:
         if row["notes"]:
             print(f"# {row['rule']}: {row['notes']}")
@@ -821,6 +943,8 @@ def main():
             s.add_argument("--other-zone", nargs="+", help="target zone(s) for the other side")
             s.add_argument("--scope", action="append", default=[],
                            help="keep only these prefixes on the non-ENT side (repeatable), e.g. 10.80.0.0/16")
+            s.add_argument("--no-tight", action="store_true",
+                           help="do not replace wide/any source-destination by the touched subnets")
             s.add_argument("--name-prefix", help="prefix added to rule names on the target")
             s.add_argument("--tag-add", help="extra tag added to every exported rule")
     a = p.parse_args()
