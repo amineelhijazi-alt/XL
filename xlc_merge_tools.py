@@ -223,13 +223,14 @@ def select(rules, a):
     out = []
     for r in rules:
         u = (r.get("uuid") or "").lower()
-        if (a.tag and a.tag in members(r, "tag")) or (u and u in uuids):
-            out.append(r); a._found.add(u)
+        nm = (r.get("name") or "").lower()
+        if (a.tag and a.tag in members(r, "tag")) or (u and u in uuids) or nm in uuids:
+            out.append(r); a._found.add(u); a._found.add(nm)
     return out
 
 def warn_missing(a):
     for u in sorted(getattr(a, "_uuids", set()) - getattr(a, "_found", set())):
-        print(f"# WARNING: UUID {u} not found in {a.dg} (other DG, typo, or OCR error?)")
+        print(f"# WARNING: {u} not found in {a.dg} as rule UUID or rule name (other DG, typo?)")
 
 def write_out(cmds, path, header):
     with open(path, "w", encoding="utf-8") as f:
