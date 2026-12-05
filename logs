@@ -1,1 +1,7 @@
-python3 gwan_tool.py --user aelhijazi --panorama panorama-se.mgmt.axa-tech.intraxa --target-panorama panorama-amer.mgmt.axa-tech.intraxa --dg FR-XLC-ENT-PR --tag GWAN-XL --target-tag gwan-xl-rule --target-dg AXA-XL-EXTERNAL --template AMDC-FWF-SHARED --vr AXA-XL-EXTERNAL --chg CHG1817626
+ python3 gwan_tool.py --user aelhijazi --panorama panorama-se.mgmt.axa-tech.intraxa --target-panorama panorama-amer.mgmt.axa-tech.intraxa --dg FR-XLC-ENT-PR --tag GWAN-XL --target-tag GWAN-XL --target-dg AXA-XL-EXTERNAL --template AMDC-FWF-SHARED --vr AXA-XL-EXTERNAL --chg CHG1817626
+usage: gwan_tool.py [-h] [--panorama PANORAMA] [--dg DG] [--tag TAG] [--uuid-file UUID_FILE] [--auto] [--skip-disabled] [--target-panorama TARGET_PANORAMA]
+                    --target-dg TARGET_DG --template TEMPLATE --vr VR [--zone-for PREFIX=ZONE] [--scope SCOPE] [--chg CHG] [--name-prefix NAME_PREFIX]
+                    [--rulebase {pre-rulebase,post-rulebase}] [--user USER] [--target-user TARGET_USER] [--insecure] [--src-xml SRC_XML]
+                    [--dst-xml DST_XML]
+gwan_tool.py: error: unrecognized arguments: --target-tag GWAN-XL
+[lin_ops@dekow01a203683 XL_migraiton_CLD]$
