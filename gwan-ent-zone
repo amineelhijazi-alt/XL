@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""
+gwan_ent_zones.py - ENT side: add zone External on the GWAN side (10.80.0.0/16, 10.119.0.0/19)
+of the rules tagged GWAN-XL. After the merge these subnets leave ENT through the Intranet
+(External), no longer through Internal (VRF XLC). Prints commands only (append, nothing removed).
+
+Run:
+  python3 gwan_ent_zones.py --user aelhijazi
+  python3 gwan_ent_zones.py --user aelhijazi --tag GWAN-XL --dg FR-XLC-ENT-PR
+"""
+import argparse, ipaddress, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xlc_merge_tools as t
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument("--panorama", default="panorama-se.mgmt.axa-tech.intraxa")
+p.add_argument("--dg", default="FR-XLC-ENT-PR")
+p.add_argument("--tag", default="GWAN-XL")
+p.add_argument("--uuid-file")
+p.add_argument("--all-rules", action="store_true", help="every rule of the DG, not only the tag")
+p.add_argument("--ext-zone", default="External")
+p.add_argument("--user")
+p.add_argument("--xml-file")
+g = p.parse_args()
+
+a = argparse.Namespace(panorama=g.panorama, xml_file=g.xml_file, insecure=True, user=g.user,
+                       tag=None if (g.uuid_file or g.all_rules) else g.tag, uuid_file=g.uuid_file,
+                       all=g.all_rules, dg=g.dg)
+src = t.Source(a)
+parents = t.auto_parents(src, g.dg)
+addrs, groups = t.load_objects(src, g.dg, parents)
+scope = [ipaddress.ip_network(x) for x in t.GWAN_NETS]
+cmds = []
+n = 0
+for rb in ("pre-rulebase", "post-rulebase"):
+    for r in t.select(t.rules_of(src, g.dg, rb, "security"), a):
+        n += 1
+        name = r.get("name")
+        for fld, zf in (("source", "from"), ("destination", "to")):
+            zones = t.members(r, zf)
+            if "any" in zones or g.ext_zone in zones:
+                continue
+            nets, _ = t.resolve_list(t.members(r, fld), addrs, groups)
+            if nets is None:
+                continue                                  # address any: not decided here
+            hit = sorted({str(x) for x in nets for s in scope if x.overlaps(s)})
+            if hit:
+                cmds.append(f"# {name}: {fld} has GWAN {' '.join(hit)} - {zf} was {','.join(zones)}")
+                cmds.append(f"set device-group {g.dg} {rb} security rules {t.q(name)} {zf} {g.ext_zone}")
+print(f"# {n} rules checked, {len([c for c in cmds if c.startswith('set')])} zones to append")
+print("\n".join(cmds))
+fn = f"cmd_gwan_ent_zones_{g.dg}.txt"
+open(fn, "w").write("\n".join(cmds) + "\n")
+print(f"# written {fn}")
+t.warn_missing(a)
