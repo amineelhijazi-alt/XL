@@ -1,231 +1,109 @@
 ===============================================================================
- TEMPLATE MIGRATION CLD -> ENT  -  METHOD "CLONE THE TEMPLATE"
- Original template : new-SEDC-FWF-ENTITY   (never modified = instant rollback)
- Clone             : TPL_CLONE  (replace everywhere, e.g. new-SEDC-FWF-ENTITY-MIG)
+ RUNBOOK ROUTES - MERGE CLD -> ENT  (template new-SEDC-FWF-ENTITY)
+ Interfaces ae2.1343 / ae1.3933 / ae2.1349 : done in the GUI (step 2)
+ If you work on a CLONE: replace new-SEDC-FWF-ENTITY by the clone name
 ===============================================================================
 
-STEP 0 - BACKUPS
+STEP 0 - BACKUP
   FW (configure)       : save config to pre-merge-xlc.xml
   Panorama (configure) : save config to xlc-pre-merge-panorama.xml
-  Panorama GUI         : Config Audit -> note the current version
 
-STEP 1 - CLONE (Panorama GUI)
-  Panorama > Templates > select new-SEDC-FWF-ENTITY > Clone
-  Name: TPL_CLONE   (do NOT assign any device yet)
-  Check: is new-SEDC-FWF-ENTITY used directly by SEDC1-FWF-ENTITY or inside a
-  TEMPLATE STACK? (Panorama > Templates, column "Type" / stack members)
-  -> note it, needed in STEP 5.
-  Check that the clone kept the template VARIABLES ($...) if any.
+STEP 1 - VR CLD : delete the 8 routes using ae2.1343 / ae1.3933 (Panorama configure)
+         (otherwise the commit fails once the interfaces leave the VR)
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 4"
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 7"
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 17"
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 18"
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 22"
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 23"
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route GEP-Greenfield-XLC-1
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route route-61
 
-STEP 2 - GET THE NAMES (PRE-CHECK below, on TPL_CLONE)
-  Fill RT_ENT_1..8, RT_CLD_1..8, VSYS_ENT, VSYS_CLD
+STEP 2 - GUI : Network > Interfaces > Ethernet (template new-SEDC-FWF-ENTITY)
+  ae2.1343 , ae1.3933 , ae2.1349  > tab Config :
+     Virtual System  : FR-XLC-ENT-PR
+     Virtual Router  : FR-XLC-ENT-PR
+     Security Zone   : DMZ
 
-STEP 3 - CHANGES ON THE CLONE (CHANGE section below, sections 1 to 6)
-  Only TPL_CLONE is modified. The live template is untouched.
+STEP 3 - VR ENT : the 7 routes via 10.107.60.82 are re-pointed IN PLACE (same names)
+         + GEP-Greenfield-XLC-1 (10.224.240.0/20) deleted -> follows default -> Intranet
+# 10.38.45.0/24 : 10.107.60.82 ae2.2130 -> 10.38.44.41 ae2.1343
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 4" nexthop ip-address 10.38.44.41
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 4" interface ae2.1343
+# 10.107.60.0/26 : 10.107.60.82 ae2.2130 -> 10.38.44.41 ae2.1343
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 12" nexthop ip-address 10.38.44.41
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 12" interface ae2.1343
+# 10.143.0.0/20 : 10.107.60.82 ae2.2130 -> 10.227.53.50 ae1.3933
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 19" nexthop ip-address 10.227.53.50
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 19" interface ae1.3933
+# 10.143.192.0/23 : 10.107.60.82 ae2.2130 -> 10.227.53.50 ae1.3933
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 20" nexthop ip-address 10.227.53.50
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 20" interface ae1.3933
+# 10.205.16.0/20 : 10.107.60.82 ae2.2130 -> 10.227.53.50 ae1.3933
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 21" nexthop ip-address 10.227.53.50
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 21" interface ae1.3933
+# 10.205.32.0/20 : 10.107.60.82 ae2.2130 -> 10.227.53.50 ae1.3933
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 22" nexthop ip-address 10.227.53.50
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 22" interface ae1.3933
+# 10.39.216.0/24 : 10.107.60.82 ae2.2130 -> 10.227.53.50 ae1.3933
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route route-43 nexthop ip-address 10.227.53.50
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route route-43 interface ae1.3933
+# 10.224.240.0/20 : deleted on ENT
+delete template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route GEP-Greenfield-XLC-1
 
-STEP 4 - COMMIT TO PANORAMA ONLY (no push)
-  commit partial admin aelhijazi description "XLC CLD->ENT clone template"
+STEP 4 - CHECK THE CANDIDATE (Panorama configure)
+show template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR
+   -> interface [ ae1.2216 ae1.3075 ae2.2075 ae2.2130 ae1.3933 ae2.1343 ae2.1349 ]
+   -> nothing left with 10.107.60.82, no GEP-Greenfield-XLC-1
+show template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR
+   -> interface [ ae1.3077 ae2.2131 ] only, nothing with 10.38.44.41 / 10.227.53.50
 
-STEP 5 - SWITCH THE FIREWALL TO THE CLONE = CUTOVER
-  a) Template used directly:
-     Panorama > Templates > new-SEDC-FWF-ENTITY > Devices: untick SEDC1-FWF-ENTITY (both HA peers)
-     Panorama > Templates > TPL_CLONE           > Devices: tick   SEDC1-FWF-ENTITY (both HA peers)
-  b) Template inside a STACK:
-     Panorama > Templates > <STACK> > Templates list: replace new-SEDC-FWF-ENTITY by
-     TPL_CLONE, SAME POSITION in the list (priority order matters)
-  Commit to Panorama, then Push to Devices: template (or stack) + DG,
-  Preview Changes + Validate first. Push = cutover (sessions on
-  ae2.1343 / ae1.3933 / ae2.1349 are reset).
+STEP 5 - COMMIT + PUSH
+commit partial admin aelhijazi description "XLC CLD->ENT routes + interfaces"
+   GUI: Push to Devices > template new-SEDC-FWF-ENTITY (or its stack) + DG
+        Preview Changes > Validate > Push  (sessions on the 3 interfaces are reset)
 
-STEP 6 - POST-CHECK (FW CLI, see POST-CHECK section below)
-
-ROLLBACK (fast, preferred) - switch back to the original template
-  a) direct  : untick FW on TPL_CLONE, tick FW on new-SEDC-FWF-ENTITY
-  b) stack   : put new-SEDC-FWF-ENTITY back in the stack, same position
-  Commit to Panorama + Push template (or stack) + DG.
-  The original template was never changed -> exact previous state.
-  (Command-by-command reverse also below, on TPL_CLONE, if needed.)
-ROLLBACK (emergency, Panorama down) - FW configure:
-  load config from pre-merge-xlc.xml
-  commit
-
-AFTER SUCCESS (later, quiet period)
-  Keep new-SEDC-FWF-ENTITY untouched a few days for rollback, then either
-  delete it or rename (old -> -OLD, clone -> original name) if naming matters
-  for other teams / automation.
-
-NOTE: section 7 of the file below ("commit-all template") is replaced by STEP 4 + STEP 5.
-
-===============================================================================
- TEMPLATE TPL_CLONE - MIGRATION CLD -> ENT (routing + interfaces only)
- Interfaces migrated : ae2.1343 (T3/AS400), ae1.3933 (PIAAS/GEP/EPAS),
-                       ae2.1349 (new DMZ, no traffic)
- NOT migrated        : ae1.3077 (VRF XLC, removed with CLD), ae2.2131 (L3Out)
- 10.224.240.0/20     : no static anymore -> follows ENT default -> Intranet
-===============================================================================
-
-TOKENS (fill from the PRE-CHECK outputs):
-  VSYS_CLD / VSYS_ENT  vsys id whose display-name is FR-XLC-CLD-PR / FR-XLC-ENT-PR
-  RT_ENT_1..8          ENT routes via 10.107.60.82 (list A)
-  RT_CLD_1..8          CLD routes via 10.38.44.41 / 10.227.53.50 (list B)
-
--------------------------------------------------------------------------------
-PRE-CHECK (Panorama) - get the names
--------------------------------------------------------------------------------
-set cli config-output-format set
-configure
-show template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR | match 10.107.60.82
-show template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR | match 10.38.44.41
-show template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR | match 10.227.53.50
-show template TPL_CLONE config devices localhost.localdomain vsys | match display-name
-
-List A - ENT, to delete (next-hop 10.107.60.82, ae2.2130):
-  RT_ENT_1 10.38.45.0/24     RT_ENT_5 10.143.192.0/23
-  RT_ENT_2 10.39.216.0/24    RT_ENT_6 10.205.16.0/20
-  RT_ENT_3 10.107.60.0/26    RT_ENT_7 10.205.32.0/20
-  RT_ENT_4 10.143.0.0/20     RT_ENT_8 10.224.240.0/20
-List B - CLD, to delete (otherwise COMMIT FAILS: interface leaves the VR):
-  RT_CLD_1 10.38.45.0/24   -> 10.38.44.41  ae2.1343
-  RT_CLD_2 10.107.60.0/26  -> 10.38.44.41  ae2.1343
-  RT_CLD_3 10.39.216.0/24  -> 10.227.53.50 ae1.3933
-  RT_CLD_4 10.143.0.0/20   -> 10.227.53.50 ae1.3933
-  RT_CLD_5 10.143.192.0/23 -> 10.227.53.50 ae1.3933
-  RT_CLD_6 10.205.16.0/20  -> 10.227.53.50 ae1.3933
-  RT_CLD_7 10.205.32.0/20  -> 10.227.53.50 ae1.3933
-  RT_CLD_8 10.224.240.0/20 -> 10.227.53.50 ae1.3933
-
--------------------------------------------------------------------------------
-ENT VR AFTER MIGRATION (target)
--------------------------------------------------------------------------------
-  0.0.0.0/0             -> 10.247.7.146 ae1.2216   (unchanged, Intranet)
-  XLC_AXA statics       -> 172.18.250.18 ae1.3075  (unchanged, incl. 10.38.34.0/23)
-  10.37.250.0/23        -> .122/.123 ae2.2075      (unchanged)
-  10.107.60.0/26        -> 10.38.44.41  ae2.1343   NEW
-  10.38.45.0/24         -> 10.38.44.41  ae2.1343   NEW
-  10.39.216.0/24        -> 10.227.53.50 ae1.3933   NEW
-  10.143.0.0/20         -> 10.227.53.50 ae1.3933   NEW
-  10.143.192.0/23       -> 10.227.53.50 ae1.3933   NEW
-  10.205.16.0/20        -> 10.227.53.50 ae1.3933   NEW
-  10.205.32.0/20        -> 10.227.53.50 ae1.3933   NEW
-  connected 10.38.44.40/29, 10.227.53.48/29, 10.107.60.192/26 (automatic)
-  10.224.240.0/20       -> no static = default -> Intranet
-
-===============================================================================
-CHANGE (Panorama configure) - commit/push ONLY in the change window
-===============================================================================
-# ---- 1. VR CLD: remove routes using the migrated interfaces
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_1
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_2
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_3
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_4
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_5
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_6
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_7
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_8
-
-# ---- 2. Interfaces out of CLD (VR, zone, vsys)
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface ae2.1343
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface ae1.3933
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface ae2.1349
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 ae2.1343
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 ae1.3933
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 ae2.1349
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD import network interface ae2.1343
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD import network interface ae1.3933
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD import network interface ae2.1349
-
-# ---- 3. Interfaces into ENT (vsys, zone DMZ, VR)
-set template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT import network interface [ ae2.1343 ae1.3933 ae2.1349 ]
-set template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT zone DMZ network layer3 [ ae2.1343 ae1.3933 ae2.1349 ]
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR interface [ ae2.1343 ae1.3933 ae2.1349 ]
-
-# ---- 4. VR ENT: remove the 8 routes via 10.107.60.82
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_1
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_2
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_3
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_4
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_5
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_6
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_7
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_8
-
-# ---- 5. VR ENT: add the 7 new routes (10.224.240.0/20 not added -> Intranet)
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.107.60.0_26 destination 10.107.60.0/26 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.38.45.0_24 destination 10.38.45.0/24 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.39.216.0_24 destination 10.39.216.0/24 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.0.0_20 destination 10.143.0.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.192.0_23 destination 10.143.192.0/23 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.16.0_20 destination 10.205.16.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.32.0_20 destination 10.205.32.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-
-# ---- 6. Check the candidate before commit (configure)
-show template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR | match "ae2.1343|ae1.3933|ae2.1349|10.107.60.82"
-show template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR | match "ae2.1343|ae1.3933|ae2.1349"
-#   ENT: 3 interfaces + 7 routes, nothing via 10.107.60.82
-#   CLD: nothing left
-
-# ---- 7. Commit + push (window)
-commit partial admin <ADMIN_USER> description "XLC CLD->ENT template migration"
-exit
-commit-all template TPL_CLONE
-show jobs id <job-id>
-
-===============================================================================
-POST-CHECK (FW CLI)
-===============================================================================
-show interface ae2.1343
-show interface ae1.3933
-show interface ae2.1349
-show routing route virtual-router FR-XLC-ENT-PR destination 10.143.0.0/20
-show routing route virtual-router FR-XLC-ENT-PR destination 10.107.60.0/26
-show routing route virtual-router FR-XLC-ENT-PR destination 10.224.240.0/20
-#   last one must come out via the default 10.247.7.146 (ae1.2216)
+STEP 6 - POST-CHECK (FW CLI, one by one)
+show routing route virtual-router FR-XLC-ENT-PR destination 10.143.0.0/20      -> 10.227.53.50 ae1.3933
+show routing route virtual-router FR-XLC-ENT-PR destination 10.107.60.0/26     -> 10.38.44.41 ae2.1343
+show routing route virtual-router FR-XLC-ENT-PR destination 10.224.240.0/20    -> 10.247.7.146 ae1.2216 (default)
 ping source 10.38.44.46 host 10.38.44.41
 ping source 10.227.53.49 host 10.227.53.50
 
 ===============================================================================
-ROLLBACK (Panorama configure) - exact reverse
+ ROLLBACK (Panorama configure) - exact reverse
 ===============================================================================
-# ENT: remove new routes
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.107.60.0_26
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-T3-10.38.45.0_24
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.39.216.0_24
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.0.0_20
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.143.192.0_23
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.16.0_20
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route XLC-PIAAS-10.205.32.0_20
-# ENT: restore routes via .82
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_1 destination 10.38.45.0/24 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_2 destination 10.39.216.0/24 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_3 destination 10.107.60.0/26 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_4 destination 10.143.0.0/20 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_5 destination 10.143.192.0/23 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_6 destination 10.205.16.0/20 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_7 destination 10.205.32.0/20 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR routing-table ip static-route RT_ENT_8 destination 10.224.240.0/20 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
-# Interfaces back to CLD
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR interface ae2.1343
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR interface ae1.3933
-delete template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-ENT-PR interface ae2.1349
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT zone DMZ network layer3 ae2.1343
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT zone DMZ network layer3 ae1.3933
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT zone DMZ network layer3 ae2.1349
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT import network interface ae2.1343
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT import network interface ae1.3933
-delete template TPL_CLONE config devices localhost.localdomain vsys VSYS_ENT import network interface ae2.1349
-set template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD import network interface [ ae2.1343 ae1.3933 ae2.1349 ]
-set template TPL_CLONE config devices localhost.localdomain vsys VSYS_CLD zone DMZ network layer3 [ ae2.1343 ae1.3933 ae2.1349 ]
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR interface [ ae2.1343 ae1.3933 ae2.1349 ]
-# CLD: restore routes
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_1 destination 10.38.45.0/24 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_2 destination 10.107.60.0/26 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_3 destination 10.39.216.0/24 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_4 destination 10.143.0.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_5 destination 10.143.192.0/23 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_6 destination 10.205.16.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_7 destination 10.205.32.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-set template TPL_CLONE config devices localhost.localdomain network virtual-router FR-XLC-CLD-PR routing-table ip static-route RT_CLD_8 destination 10.224.240.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
-commit partial admin <ADMIN_USER> description "XLC template migration ROLLBACK"
-exit
-commit-all template TPL_CLONE
-===============================================================================
+# 1. GUI first: ae2.1343 / ae1.3933 / ae2.1349 back to Virtual System FR-XLC-CLD-PR,
+#    Virtual Router FR-XLC-CLD-PR, zone DMZ (CLD)
+# 2. ENT: routes back to 10.107.60.82 ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 4" nexthop ip-address 10.107.60.82
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 4" interface ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 12" nexthop ip-address 10.107.60.82
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 12" interface ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 19" nexthop ip-address 10.107.60.82
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 19" interface ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 20" nexthop ip-address 10.107.60.82
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 20" interface ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 21" nexthop ip-address 10.107.60.82
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 21" interface ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 22" nexthop ip-address 10.107.60.82
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route "route 22" interface ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route route-43 nexthop ip-address 10.107.60.82
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route route-43 interface ae2.2130
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-ENT-PR routing-table ip static-route GEP-Greenfield-XLC-1 destination 10.224.240.0/20 interface ae2.2130 nexthop ip-address 10.107.60.82 metric 10
+# 3. CLD: recreate the 8 routes
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 4" destination 10.38.45.0/24 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 7" destination 10.107.60.0/26 interface ae2.1343 nexthop ip-address 10.38.44.41 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 17" destination 10.143.0.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 18" destination 10.143.192.0/23 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 22" destination 10.205.16.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route "route 23" destination 10.205.32.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route GEP-Greenfield-XLC-1 destination 10.224.240.0/20 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route route-61 destination 10.39.216.0/24 interface ae1.3933 nexthop ip-address 10.227.53.50 metric 10
+set template new-SEDC-FWF-ENTITY config network virtual-router FR-XLC-CLD-PR routing-table ip static-route route-61 route-table unicast
+commit partial admin aelhijazi description "XLC merge ROLLBACK routes"
+#    GUI: Push to Devices > template + DG
+
+# Emergency (Panorama down), FW configure:
+load config from pre-merge-xlc.xml
+commit
