@@ -23,7 +23,7 @@ Limits
 Needs xlc_merge_tools.py in the same folder.
 
 Run
-  python3 gwan_tool.py --user aelhijazi --target-dg <DG> --template <TEMPLATE> --vr <VR> --chg CHG1817626
+  python3 gwan_tool.py --user aelhijazi --target-dg <DG> --template <TEMPLATE> --vr <VR> --chg CHG1817626 --auto
   # target on another Panorama, template stack in 2 templates, 10.80 learned by BGP:
   python3 gwan_tool.py --user aelhijazi --target-panorama panorama-amer.mgmt.axa-tech.intraxa \\
       --target-dg <DG> --template <TPL-NET> --template <TPL-ZONES> --vr <VR> \\
@@ -132,6 +132,10 @@ def main():
     p.add_argument("--dg", default="FR-XLC-ENT-PR", help="source DG")
     p.add_argument("--tag", default="GWAN-XL")
     p.add_argument("--uuid-file", help="rule names/UUIDs instead of the tag")
+    p.add_argument("--auto", action="store_true",
+                   help="ALSO take every rule of the DG with an explicit GWAN-scope address (10.80/16, 10.119/19)"
+                        " on one side and ENT servers on the other (any is not enough)")
+    p.add_argument("--skip-disabled", action="store_true", help="ignore disabled rules")
     p.add_argument("--target-panorama", help="target Panorama (default: same as source)")
     p.add_argument("--target-dg", required=True)
     p.add_argument("--template", action="append", required=True,
@@ -144,6 +148,7 @@ def main():
     p.add_argument("--name-prefix", default="GWAN-")
     p.add_argument("--rulebase", default="pre-rulebase", choices=["pre-rulebase", "post-rulebase"])
     p.add_argument("--user", help="login on both Panoramas (password asked, hidden)")
+    p.add_argument("--target-user", help="other login on the target Panorama (own password asked)")
     p.add_argument("--insecure", action="store_true", default=True)
     p.add_argument("--src-xml", help="offline: source config XML")
     p.add_argument("--dst-xml", help="offline: target config XML")
@@ -181,15 +186,35 @@ def main():
         da = ns(thost, None)
         dst = t.Source.__new__(t.Source); dst.a = da
         dst.ctx = t.ssl._create_unverified_context() if g.insecure else t.ssl.create_default_context()
-        dst.key = dst.keygen(g.user, pwd) if g.user else (os.environ.get("PAN_API_KEY") or getpass.getpass("Target API key: "))
+        if g.target_user and g.target_user != g.user:
+            dst.key = dst.keygen(g.target_user, getpass.getpass(f"Password for {g.target_user} on {thost}: "))
+        else:
+            dst.key = dst.keygen(g.user, pwd) if g.user else (os.environ.get("PAN_API_KEY") or getpass.getpass("Target API key: "))
 
     # ---- source objects / rules
     sparents = t.auto_parents(src, g.dg)
     sobjs = t.load_all(src, g.dg, sparents)
     addrs = {k: v[1] for k, v in sobjs["address"].items()}
     groups = {k: v[1] for k, v in sobjs["address-group"].items()}
-    rules = t.select(t.rules_of(src, g.dg, "pre-rulebase", "security"), sa) + \
-            t.select(t.rules_of(src, g.dg, "post-rulebase", "security"), sa)
+    allr = t.rules_of(src, g.dg, "pre-rulebase", "security") + t.rules_of(src, g.dg, "post-rulebase", "security")
+    rules = t.select(allr, sa) if (g.tag or g.uuid_file) else []
+    if g.auto:
+        def explicit_scope(nets):
+            return nets is not None and any(n.overlaps(s) for n in nets for s in scope if n.version == s.version)
+        def touches_ent(nets):
+            return nets is None or any(n.overlaps(e) for n in nets for e in t.ENT_SIDE if n.version == e.version)
+        have = {id(r) for r in rules}
+        added = []
+        for r in allr:
+            if id(r) in have:
+                continue
+            sn, _ = t.resolve_list(t.members(r, "source"), addrs, groups)
+            dn, _ = t.resolve_list(t.members(r, "destination"), addrs, groups)
+            if (explicit_scope(sn) and touches_ent(dn)) or (explicit_scope(dn) and touches_ent(sn)):
+                rules.append(r); added.append(r.get("name"))
+        print(f"# --auto: {len(added)} more rules with explicit 10.80/10.119 addresses")
+    if g.skip_disabled:
+        rules = [r for r in rules if r.findtext("disabled") != "yes"]
     print(f"# source {g.panorama} DG {g.dg} (parents: {' > '.join(sparents) or 'none'}): {len(rules)} GWAN rules")
 
     # ---- target objects + routing
